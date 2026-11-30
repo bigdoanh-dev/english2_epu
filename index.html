@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:," />
+  <title>Ôn thi B1 – 06/12</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="simple.css" />
+</head>
+<body>
+  <header class="bar">
+    <div class="bar-inner">
+      <b class="logo">Ôn thi B1 · 06/12</b>
+      <nav class="tabs">
+        <button class="skill-tab active" data-skill="dashboard" onclick="switchSkill('dashboard')">Bắt đầu</button>
+        <button class="skill-tab" data-skill="listening" onclick="switchSkill('listening')">Nghe</button>
+        <button class="skill-tab" data-skill="reading" onclick="switchSkill('reading')">Đọc</button>
+        <button class="skill-tab" data-skill="writing" onclick="switchSkill('writing')">Viết</button>
+        <button class="skill-tab" data-skill="speaking" onclick="switchSkill('speaking')">Nói</button>
+      </nav>
+      <div class="tools">
+        <button id="bilingualToggleBtn" class="mode-btn" onclick="toggleBilingualMode()">Hiện dịch & đáp án</button>
+        <details class="audio-settings">
+          <summary>Giọng đọc</summary>
+          <div class="audio-panel">
+            <label>Giọng <select aria-label="Giọng vùng miền" onchange="setAccent(this.value)"><option value="us">Anh–Mỹ</option><option value="gb">Anh–Anh</option></select></label>
+            <label>Người đọc <select aria-label="Người đọc" onchange="setVoiceMode(this.value)"><option value="female">Nữ</option><option value="male">Nam</option></select></label>
+            <label>Tốc độ <select aria-label="Tốc độ" onchange="setSpeechRate(this.value)"><option value="0.8">Chậm</option><option value="0.9">Hơi chậm</option><option value="1" selected>Tự nhiên</option></select></label>
+            <button onclick="previewVoice()">▶ Nghe thử</button>
+            <small>Hội thoại tự chia giọng nam / nữ.</small>
+          </div>
+        </details>
+        <button onclick="stopSpeech()" aria-label="Dừng đọc">■ Dừng</button>
+      </div>
+    </div>
+  </header>
+
+  <p id="audioStatus" role="status" aria-live="polite"></p>
+  <main class="container" id="appContent"></main>
+
+  <script src="tts_common.js"></script>
+  <script src="audio_manifest.js"></script>
+  <script src="data/listening_data.js"></script>
+  <script src="data/reading_p1_p3.js"></script>
+  <script src="data/reading_p4_p5.js"></script>
+  <script src="data/writing_data.js"></script>
+  <script src="data/speaking_data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

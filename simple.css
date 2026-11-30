@@ -1,0 +1,68 @@
+/* Lớp giao diện tối giản đè lên styles.css */
+body { background: #fafafa; font-size: 16px; }
+.bar { position: sticky; top: 0; z-index: 100; background: #fff; border-bottom: 1px solid #e5e7eb; }
+.bar-inner { max-width: 960px; margin: 0 auto; padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.logo { font-size: 1.05rem; color: #111; }
+.tabs { display: flex; gap: 4px; }
+.tabs .skill-tab { display: inline-block; padding: 7px 14px; border: none; border-radius: 8px; background: transparent; box-shadow: none; font-weight: 600; color: #555; transform: none; }
+.tabs .skill-tab:hover { background: #f3f4f6; transform: none; }
+.tabs .skill-tab.active { background: #111; color: #fff; box-shadow: none; }
+.tools { display: flex; gap: 6px; align-items: center; }
+.tools button, .tools select { border: 1px solid #e5e7eb; background: #fff; border-radius: 8px; padding: 6px 10px; font-size: .85rem; cursor: pointer; color: #333; font-weight: 600; }
+.tools .voice-gender-btn.active { background: #111; color: #fff; border-color: #111; }
+.tools .mode-btn { border-color: #e5e7eb; color: #333; }
+.tools .mode-btn.active { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+
+.container { max-width: 960px; }
+.card, .sub-nav, .question-box { box-shadow: none; border-color: #e5e7eb; }
+.card { padding: 18px; }
+.card-title { color: #111; font-size: 1.1rem; }
+.sub-nav { background: transparent; border: none; padding: 0; }
+.sub-pill { background: #fff; border-color: #e5e7eb; font-weight: 600; }
+.sub-pill.active { background: #111; border-color: #111; }
+.question-box { background: #fff; }
+.badge { display: none; }
+.score-banner { background: #fff; border: 1px solid #e5e7eb; }
+.score-text { color: #111; font-size: 1rem; }
+.tts-btn { background: #fff; color: #111; border: 1px solid #d1d5db; }
+.tts-btn:hover { background: #111; color: #fff; }
+.tts-btn.tts-vi { background: #fff; color: #555; border-color: #e5e7eb; }
+.explain-box { background: #f9fafb; border-left-color: #10b981; }
+.explain-box .tip-line { color: #065f46; }
+.action-btn { background: #111; }
+.action-btn.outline { background: #fff; color: #111; border-color: #d1d5db; }
+.passage-col.vi-col { background: #f9fafb; border-color: #e5e7eb; color: #374151; }
+.word-bank { background: #f9fafb; border: 1px dashed #d1d5db; }
+.word-chip { border-color: #d1d5db; color: #111; }
+.q-title-vi { color: #4b5563; font-weight: 500; }
+.steps { display: grid; gap: 10px; }
+.step { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 14px 16px; cursor: pointer; }
+.step:hover { border-color: #111; }
+.step b { display: block; margin-bottom: 2px; }
+.step span { color: #6b7280; font-size: .92rem; }
+details.card summary { cursor: pointer; font-weight: 700; }
+
+/* Chỉ giữ bài học và điều khiển cần thiết ở lớp đầu. */
+.audio-settings { position: relative; }
+.audio-settings summary { cursor: pointer; padding: 6px 10px; border: 1px solid #e5e7eb; border-radius: 8px; font-size: .85rem; }
+.audio-panel { position: absolute; right: 0; top: 38px; width: 260px; padding: 16px; display: grid; gap: 12px; background: white; border: 1px solid #e5e7eb; border-radius: 12px; box-shadow: 0 8px 28px #0001; z-index: 110; }
+.audio-panel label { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: .9rem; }
+.audio-panel small { color: #6b7280; }
+#audioStatus { max-width: 928px; margin: 8px auto; padding: 0 16px; font-size: .85rem; color: #92400e; }
+#audioStatus:empty { display: none; }
+.sub-nav { gap: 6px; }
+.sub-pill { font-size: .88rem; padding: 7px 12px; }
+.question-box { line-height: 1.65; }
+@media (max-width: 620px) {
+  .bar-inner { gap: 10px; }
+  .logo { width: 100%; }
+  .tabs { width: 100%; overflow-x: auto; }
+  .tabs .skill-tab { padding: 8px 12px; white-space: nowrap; }
+  .tools { width: 100%; justify-content: space-between; }
+  .audio-panel { right: -65px; }
+  .container { padding: 12px; }
+  .card { padding: 16px; }
+}
+
+.test-picker { display:flex; align-items:center; gap:12px; font-size:.9rem; color:#555; }
+.test-picker select { padding:8px 32px 8px 12px; border:1px solid #ddd; border-radius:8px; background:white; font:inherit; color:#111; }

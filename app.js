@@ -1,0 +1,1440 @@
+// ỨNG DỤNG WEB ÔN THI B1 CẤP TỐC 4 KỸ NĂNG (NGHE - NÓI - ĐỌC - VIẾT) CHO NGƯỜI MẤT GỐC
+
+const STATE = {
+  currentSkill: "dashboard", // dashboard | listening | reading | writing | speaking
+  listeningTab: "de1",  // overview | de1..de10
+  readingPart: "p1",   // overview | p1 | p2 | p3 | p4 | p5
+  readingTestIdx: 0,
+  writingTab: "p1",    // overview | p1 | p2 | p3
+  writingTestIdx: 0,
+  writingP1Mode: "quiz",     // quiz (trắc nghiệm cho người mất gốc) | type (tự gõ như thi thật)
+  speakingTab: "s_de1",   // overview | s_de1..s_de10
+  voiceMode: "female",       // female | male
+  accent: "us",
+  speechRate: 1,            // Nhịp tự nhiên; có thể giảm tốc trong Giọng đọc
+  showBilingual: false,      // Chỉ hiện dịch và đáp án khi cần
+  userAnswers: {}            // Lưu đáp án người dùng đã chọn để tính điểm
+};
+
+// ==================== GIỌNG ĐỌC NEURAL (file MP3 tạo sẵn bằng edge-tts) ====================
+let currentAudio = null;
+let playQueueToken = 0;
+
+function stopSpeech() {
+  playQueueToken++;
+  if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+}
+
+function playOne(text, lang, male, token) {
+  return new Promise(resolve => {
+    if (token !== playQueueToken) return resolve();
+    const n = normText(text);
+    const prefix = lang === "en" && STATE.accent === "gb" ? "gb" : lang;
+    const key = `${prefix}${male ? "M" : "F"}_${hashText(n)}`;
+    if (typeof AUDIO_FILES !== "undefined" && AUDIO_FILES.has(key)) {
+      setAudioStatus("");
+      const a = new Audio(`audio/${key}.mp3`);
+      a.playbackRate = STATE.speechRate;
+      a.preservesPitch = true;
+      currentAudio = a;
+      a.onended = () => resolve();
+      a.onerror = () => { setAudioStatus("Không tải được âm thanh. Hãy thử lại."); resolve(); };
+      a.play().catch(() => { setAudioStatus("Chưa phát được âm thanh. Hãy bấm Nghe lại."); resolve(); });
+    } else if ("speechSynthesis" in window) {
+      // Dự phòng: giọng có sẵn của trình duyệt
+      const u = new SpeechSynthesisUtterance(n);
+      u.lang = lang === "vi" ? "vi-VN" : STATE.accent === "gb" ? "en-GB" : "en-US";
+      const voices = window.speechSynthesis.getVoices().filter(v => v.lang === u.lang);
+      u.voice = voices.find(v => /Natural|Neural|Premium|Enhanced/i.test(v.name)) || voices[0] || null;
+      setAudioStatus("Đang dùng giọng của thiết bị (chưa có bản thu câu này).");
+      u.rate = STATE.speechRate;
+      u.onend = u.onerror = () => resolve();
+      window.speechSynthesis.speak(u);
+    } else resolve();
+  });
+}
+
+async function speakText(text, gender = null, isVi = false) {
+  stopSpeech();
+  const token = playQueueToken;
+  const male = (gender || STATE.voiceMode) === "male";
+  const turns = isVi ? [] : splitDialogue(text);
+  if (turns.length) {
+    // Hội thoại: tự phân vai giọng Nam / Nữ theo nhân vật
+    for (const t of turns) await playOne(t.text, "en", t.male, token);
+  } else {
+    await playOne(text, isVi ? "vi" : "en", male, token);
+  }
+}
+
+// Nút nghe tối giản: ▶ Nghe (giọng đang chọn) + 🇻🇳 Nghe dịch
+function renderTTSButtons(enText, viText = "") {
+  const e = encodeURIComponent(enText || "").replace(/'/g, "%27");
+  const v = encodeURIComponent(viText || "").replace(/'/g, "%27");
+  return `<div class="tts-btn-group">
+    <button class="tts-btn" onclick="speakDecoded('${e}', false)">▶ Nghe</button>
+    ${viText && STATE.showBilingual ? `<button class="tts-btn tts-vi" onclick="speakDecoded('${v}', true)">🇻🇳 Dịch</button>` : ""}
+  </div>`;
+}
+
+window.speakDecoded = function(encoded, isVi) {
+  speakText(decodeURIComponent(encoded), null, isVi);
+};
+
+// ==================== ĐIỀU HƯỚNG & ĐIỀU KHIỂN CHUNG ====================
+function setAudioStatus(message) {
+  const el = document.getElementById("audioStatus");
+  if (el) el.textContent = message;
+}
+
+function setAccent(accent) {
+  stopSpeech();
+  STATE.accent = accent;
+}
+
+function previewVoice() {
+  speakText("Hello! Let's practise English together. Listen carefully, then repeat after me.");
+}
+
+function setVoiceMode(mode) {
+  stopSpeech();
+  STATE.voiceMode = mode;
+  document.querySelectorAll(".voice-gender-btn").forEach(btn => btn.classList.toggle("active", btn.dataset.voice === mode));
+}
+
+function setSpeechRate(val) {
+  STATE.speechRate = parseFloat(val);
+  if (currentAudio) currentAudio.playbackRate = STATE.speechRate;
+}
+
+function toggleBilingualMode() {
+  STATE.showBilingual = !STATE.showBilingual;
+  const btn = document.getElementById("bilingualToggleBtn");
+  if (btn) {
+    btn.classList.toggle("active", STATE.showBilingual);
+    btn.textContent = STATE.showBilingual ? "Ẩn dịch & đáp án" : "Hiện dịch & đáp án";
+  }
+  renderMainContent();
+}
+
+function switchSkill(skill) {
+  stopSpeech();
+  STATE.currentSkill = skill;
+  document.querySelectorAll(".skill-tab").forEach(t => {
+    t.classList.toggle("active", t.dataset.skill === skill);
+  });
+  renderMainContent();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+// ==================== RENDER TRANG CHÍNH ====================
+function renderMainContent() {
+  const root = document.getElementById("appContent");
+  if (!root) return;
+  if (STATE.currentSkill === "dashboard") {
+    root.innerHTML = renderDashboard();
+  } else if (STATE.currentSkill === "listening") {
+    root.innerHTML = renderListeningSection();
+  } else if (STATE.currentSkill === "reading") {
+    root.innerHTML = renderReadingSection();
+  } else if (STATE.currentSkill === "writing") {
+    root.innerHTML = renderWritingSection();
+  } else if (STATE.currentSkill === "speaking") {
+    root.innerHTML = renderSpeakingSection();
+  }
+}
+
+// ==================== 1. DASHBOARD: LỘ TRÌNH CẤP TỐC 6/12 & BẢNG MÃ ĐÁP ÁN ====================
+function renderDashboard() {
+  return `
+    <div class="card">
+      <h2 class="card-title" style="margin-bottom:6px;">Học theo thứ tự này</h2>
+      <p style="color:#6b7280; margin-bottom:14px;">Chọn một phần để bắt đầu. Bấm Nghe để nghe mẫu, bật Dịch khi cần trợ giúp.</p>
+      <div class="steps">
+        <div class="step" onclick="switchSkill('reading'); selectReadingPart('p5')"><b>1. Đọc – Phần 5 (10 điểm)</b><span>10 đoạn điền từ. Làm 2–3 lượt là thuộc.</span></div>
+        <div class="step" onclick="switchSkill('listening'); selectListeningTab('de1')"><b>2. Nghe – Phần 3 (12 điểm)</b><span>Điền 12 từ mỗi đề, có hộp gợi ý từ.</span></div>
+        <div class="step" onclick="switchSkill('writing'); selectWritingTab('p3')"><b>3. Viết đoạn văn = Nói phần 2</b><span>10 chủ đề giống nhau. Học 1 bài dùng cho cả 2.</span></div>
+        <div class="step" onclick="switchSkill('writing'); selectWritingTab('p1')"><b>4. Viết lại câu (50 câu)</b><span>Làm trắc nghiệm cho quen, rồi tự gõ.</span></div>
+        <div class="step" onclick="switchSkill('speaking')"><b>5. Nói – giới thiệu bản thân</b><span>4 câu đầu giống nhau ở cả 10 đề.</span></div>
+      </div>
+    </div>
+    <details class="card">
+      <summary>Bảng đáp án nhanh (xem trước giờ thi)</summary>
+      <div style="margin-top:12px;">
+<h3 style="font-size:1.05rem; color:var(--primary-dark); margin:10px 0 6px;">1. Bảng Đáp Án Nhanh 10 Đề NGHE (Listening Key 01 - 10)</h3>
+      <div style="overflow-x:auto;">
+        <table class="quick-table">
+          <thead>
+            <tr>
+              <th>Đề Nghe</th>
+              <th>Part 1 (7 câu tranh)</th>
+              <th>Part 2 (6 câu hội thoại)</th>
+              <th>Part 3 (12 từ điền vào chỗ trống - câu 14 đến 25)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><b>Đề 01</b></td>
+              <td>1.B - 2.C - 3.B - 4.A - 5.B - 6.B - 7.C</td>
+              <td>8.B - 9.C - 10.C - 11.A - 12.C - 13.B</td>
+              <td><b>Steven Adams:</b> 14.English | 15.youngest | 16.when | 17.missing | 18.days | 19.get | 20.action | 21.school | 22.hard | 23.from | 24.professional | 25.paid</td>
+            </tr>
+            <tr>
+              <td><b>Đề 02</b></td>
+              <td>1.A - 2.C - 3.B - 4.B - 5.C - 6.C - 7.B</td>
+              <td>8.C - 9.C - 10.B - 11.A - 12.B - 13.C</td>
+              <td><b>Selena Gomez:</b> 14.charity | 15.childhood | 16.five | 17.hard | 18.for | 19.money | 20.inspiration | 21.but | 22.got | 23.busy | 24.time | 25.rich</td>
+            </tr>
+            <tr>
+              <td><b>Đề 03</b></td>
+              <td>1.A - 2.C - 3.A - 4.B - 5.C - 6.C - 7.A</td>
+              <td>8.A - 9.B - 10.C - 11.A - 12.C - 13.B</td>
+              <td><b>Michael (Hội thoại):</b> 14.get | 15.feeling | 16.fan | 17.local | 18.know | 19.else | 20.paid | 21.back | 22.before | 23.time | 24.right | 25.break</td>
+            </tr>
+            <tr>
+              <td><b>Đề 04</b></td>
+              <td><i>Giống Đề 01:</i> 1.B - 2.C - 3.B - 4.A - 5.B - 6.B - 7.C</td>
+              <td><i>Giống Đề 01:</i> 8.B - 9.C - 10.C - 11.A - 12.C - 13.B</td>
+              <td><b>3 Cuốn sách:</b> 14.reading | 15.work | 16.exactly | 17.However | 18.way | 19.called | 20.main | 21.before | 22.just | 23.crime | 24.six (6) | 25.believe</td>
+            </tr>
+            <tr>
+              <td><b>Đề 05</b></td>
+              <td><i>Giống Đề 02:</i> 1.A - 2.C - 3.B - 4.B - 5.C - 6.C - 7.B</td>
+              <td><i>Giống Đề 02:</i> 8.C - 9.C - 10.B - 11.A - 12.B - 13.C</td>
+              <td><b>Học Online:</b> 14.information | 15.done | 16.mind | 17.classes | 18.people | 19.hand | 20.marks | 21.meeting | 22.make | 23.profile | 24.different | 25.skills</td>
+            </tr>
+            <tr>
+              <td><b>Đề 06</b></td>
+              <td>1.C - 2.B - 3.C - 4.A - 5.B - 6.A - 7.C</td>
+              <td>8.C - 9.A - 10.A - 11.B - 12.C - 13.B</td>
+              <td><b>Kelly (Sam Kerr):</b> 14.university | 15.2019 | 16.Australia | 17.four (4) | 18.skillful | 19.watch | 20.nice/modest | 21.younger players | 22.parents | 23.teammates | 24.12 | 25.basketball</td>
+            </tr>
+            <tr>
+              <td><b>Đề 07</b></td>
+              <td>1.B - 2.A - 3.B - 4.C - 5.C - 6.A - 7.B</td>
+              <td>8.A - 9.C - 10.C - 11.B - 12.A - 13.C</td>
+              <td><b>Michael (Bảng):</b> 14.20 years | 15.10 years | 16.energetic | 17.pitch | 18.win | 19.Scotland | 20.money | 21.hard | 22.Liverpool | 23.charity | 24.Celtic | 25.ticket</td>
+            </tr>
+            <tr>
+              <td><b>Đề 08</b></td>
+              <td>1.B - 2.C - 3.B - 4.B - 5.C - 6.A - 7.A</td>
+              <td>8.A - 9.C - 10.C - 11.A - 12.A - 13.B</td>
+              <td><b>Karen (Jakarta):</b> 14.fantastic | 15.holidays | 16.letters | 17.booked | 18.first | 19.traffic | 20.hot | 21.a month | 22.camera | 23.suitcase | 24.smaller | 25.dry</td>
+            </tr>
+            <tr>
+              <td><b>Đề 09</b></td>
+              <td>1.C - 2.B - 3.C - 4.A - 5.B - 6.A - 7.C</td>
+              <td>8.A - 9.B - 10.C - 11.A - 12.A - 13.B</td>
+              <td><b>Bán bánh (Cake Sale):</b> 14.charity | 15.money | 16.enjoyable | 17.June | 18.baking | 19.outside | 20.3:15 | 21.left | 22.neighbours | 23.450 | 24.garden | 25.stuck</td>
+            </tr>
+            <tr>
+              <td><b>Đề 10</b></td>
+              <td>1.A - 2.C - 3.C - 4.B - 5.C - 6.A - 7.B</td>
+              <td><i>Giống Đề 06:</i> 8.C - 9.A - 10.A - 11.B - 12.C - 13.B</td>
+              <td><b>Vẹt Willie:</b> 14.save | 15.morning | 16.strange | 17.words | 18.heard | 19.blue | 20.throat | 21.Luckily | 22.started | 23.prize | 24.animal | 25.both</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 style="font-size:1.05rem; color:var(--primary-dark); margin:20px 0 6px;">2. Bảng Đáp Án Nhanh ĐỌC (Reading Parts 1, 2, 3, 4, 5)</h3>
+      <div style="overflow-x:auto;">
+        <table class="quick-table">
+          <thead>
+            <tr>
+              <th>Phần Đọc</th>
+              <th>Mã Đáp Án Nhớ Nhanh Theo Từng Đề</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><b>Phần 1 (Biển báo - 6 Đề)</b></td>
+              <td>
+                <b>Đề 1:</b> 1.A - 2.C - 3.C - 4.B - 5.A &nbsp;|&nbsp;
+                <b>Đề 2:</b> 1.C - 2.A - 3.B - 4.C - 5.A &nbsp;|&nbsp;
+                <b>Đề 3:</b> 1.B - 2.B - 3.A - 4.C - 5.C <br>
+                <b>Đề 4:</b> 1.A - 2.B - 3.B - 4.C - 5.C &nbsp;|&nbsp;
+                <b>Đề 5:</b> 1.B - 2.C - 3.A - 4.C - 5.B &nbsp;|&nbsp;
+                <b>Đề 6:</b> 1.C - 2.B - 3.C - 4.B - 5.A
+              </td>
+            </tr>
+            <tr>
+              <td><b>Phần 2 (Ghép đoạn - 5 Đề)</b></td>
+              <td>
+                <b>Đề 1 (Beaches):</b> 1.D - 2.C - 3.A - 4.E - 5.B &nbsp;|&nbsp;
+                <b>Đề 2 (Studios):</b> 1.C - 2.E - 3.B - 4.D - 5.A &nbsp;|&nbsp;
+                <b>Đề 3 (Films):</b> 1.A - 2.D - 3.B - 4.C - 5.E <br>
+                <b>Đề 4 (Websites):</b> 1.C - 2.A - 3.D - 4.B - 5.E &nbsp;|&nbsp;
+                <b>Đề 5 (Stores):</b> 1.B - 2.A - 3.E - 4.C - 5.D
+              </td>
+            </tr>
+            <tr>
+              <td><b>Phần 3 (True/False - 10 Đề)</b></td>
+              <td>
+                <b>Đề 1 (Não teen):</b> F-F-T-F-T-F-T-F-T-F &nbsp;|&nbsp;
+                <b>Đề 2 (Game):</b> T-F-F-T-T-T-F-F-T-T &nbsp;|&nbsp;
+                <b>Đề 3 (Chaplin):</b> T-T-F-F-T-T-T-T-F-F <br>
+                <b>Đề 4 (Galina):</b> F-F-T-F-T-F-T-T-T-F &nbsp;|&nbsp;
+                <b>Đề 5 (3 Emails):</b> T-F-T-T-F-F-F-T-T-F &nbsp;|&nbsp;
+                <b>Đề 6 (Study UK):</b> T-F-F-F-T-T-F-F-T-T <br>
+                <b>Đề 7 (Trại bò):</b> F-F-T-F-T-F-T-F-T-F &nbsp;|&nbsp;
+                <b>Đề 8 (Steve):</b> F-F-T-F-T-F-T-T-F-T &nbsp;|&nbsp;
+                <b>Đề 9 (Ocean):</b> F-F-T-F-T-T-F-T-F-F &nbsp;|&nbsp;
+                <b>Đề 10 (Sally):</b> F-T-F-F-F-T-F-T-T-F
+              </td>
+            </tr>
+            <tr>
+              <td><b>Phần 4 (Đọc A/B/C/D - 10 Đề)</b></td>
+              <td>
+                <b>Test 1 (Health 1970s):</b> 1.C-2.C-3.D-4.D-5.A &nbsp;|&nbsp;
+                <b>Test 2 (Kieran):</b> 1.B-2.C-3.C-4.A-5.B &nbsp;|&nbsp;
+                <b>Test 3 (Book reviews):</b> 1.C-2.A-3.A-4.C-5.D <br>
+                <b>Test 4 (Galina):</b> 1.C-2.C-3.B-4.D-5.B &nbsp;|&nbsp;
+                <b>Test 5 (Pleasure reading):</b> 1.D-2.C-3.B-4.A-5.C &nbsp;|&nbsp;
+                <b>Test 6 (Successful students):</b> 1.D-2.B-3.A-4.B-5.C <br>
+                <b>Test 7 (Apollo 11):</b> 1.B-2.C-3.C-4.B-5.C &nbsp;|&nbsp;
+                <b>Test 8 (Marianne Moore):</b> 1.C-2.D-3.D-4.B-5.B &nbsp;|&nbsp;
+                <b>Test 9 (Bought a Zoo):</b> 1.B-2.C-3.B-4.D-5.A &nbsp;|&nbsp;
+                <b>Test 10 (Fathers):</b> 1.B-2.B-3.C-4.A-5.D
+              </td>
+            </tr>
+            <tr>
+              <td><b>Phần 5 (Điền từ 10đ - 10 Đề)</b></td>
+              <td>
+                <b>Test 1 (Daniel 11 tuổi):</b> 1.B(an) - 2.B(where) - 3.C(since) - 4.A(at) - 5.B(special) - 6.C(attention) - 7.C(sale) - 8.A(amounts) - 9.C(make) - 10.A(childhood)<br>
+                <b>Test 2 (Michelle Obama):</b> 1.A(in) - 2.C(lived) - 3.D(use to) - 4.A(However) - 5.B(second) - 6.D(earn) - 7.C(place) - 8.B(where) - 9.A(got) - 10.B(famous)<br>
+                <b>Test 3 (Hi Lee):</b> 1.C(sorry) - 2.C(revising) - 3.B(get) - 4.A(fancy) - 5.B(imagine) - 6.A(useful) - 7.A(exciting) - 8.B(pleased) - 9.C(if) - 10.D(able)<br>
+                <b>Test 4 (Tập bơi):</b> 1.B(slipped) - 2.C(felt) - 3.C(begin) - 4.D(into) - 5.D(easier) - 6.B(exercises) - 7.D(bit) - 8.B(how) - 9.D(progress) - 10.B(careful)<br>
+                <b>Test 5 (Studio Ghibli):</b> 1.A(well-known) - 2.B(produce) - 3.C(directed) - 4.A(for) - 5.D(modern) - 6.C(by) - 7.B(film) - 8.C(written) - 9.D(well) - 10.C(together)<br>
+                <b>Test 6 (Hi Phil):</b> 1.C(for) - 2.D(same) - 3.A(were) - 4.A(but) - 5.B(eat) - 6.A(would) - 7.C(drinks) - 8.C(honestly) - 9.B(good) - 10.D(book)<br>
+                <b>Test 7 (Cá Coelacanth):</b> 1.A(which) - 2.D(used) - 3.A(in) - 4.C(worked) - 5.C(unexpected) - 6.B(back) - 7.D(at) - 8.B(famous) - 9.C(name) - 10.C(as)<br>
+                <b>Test 8 (Cá voi Mila):</b> 1.A(competition) - 2.B(was) - 3.C(confident) - 4.D(water) - 5.D(few) - 6.B(at) - 7.C(help) - 8.A(understood) - 9.B(up) - 10.C(life)<br>
+                <b>Test 9 (Star Trek):</b> 1.B(as) - 2.A(in) - 3.C(different) - 4.D(danger) - 5.A(the) - 6.C(was) - 7.B(make) - 8.A(called) - 9.C(directly) - 10.B(made)<br>
+                <b>Test 10 (Thằn lằn VN):</b> 1.C(at) - 2.D(cooking) - 3.D(sent) - 4.A(biologist) - 5.B(discovery) - 6.B(But) - 7.C(served) - 8.A(arrived) - 9.C(same) - 10.A(species)
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      </div>
+    </details>
+  `;
+}
+
+// ==================== 2. KỸ NĂNG NGHE (LISTENING B1) ====================
+function selectListeningTab(tabId) {
+  stopSpeech();
+  STATE.listeningTab = tabId;
+  renderMainContent();
+}
+
+function renderListeningSection() {
+  const pills = `<label class="test-picker">Chọn bài <select aria-label="Chọn đề listening" onchange="selectListeningTab(this.value)">
+    <option value="overview" ${STATE.listeningTab === 'overview' ? 'selected' : ''}>Hướng dẫn</option>
+    ${LISTENING_TESTS.map((t, idx) => `<option value="${t.id}" ${STATE.listeningTab === t.id ? 'selected' : ''}>Đề ${idx + 1}</option>`).join('')}
+  </select></label>`;
+
+  let bodyHtml = "";
+  if (STATE.listeningTab === "overview") {
+    bodyHtml = renderListeningOverview();
+  } else {
+    const test = LISTENING_TESTS.find(t => t.id === STATE.listeningTab) || LISTENING_TESTS[0];
+    bodyHtml = renderListeningTest(test);
+  }
+
+  return `<div class="sub-nav">${pills}</div>${bodyHtml}`;
+}
+
+function renderListeningOverview() {
+  let structHtml = LISTENING_OVERVIEW.structure.map(s => `
+    <div class="question-box" style="border-left:4px solid var(--primary);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <b style="font-size:1.05rem; color:var(--primary-dark);">${s.part}</b>
+        <span class="badge badge-blue">${s.points}</span>
+      </div>
+      <p style="margin-bottom:6px;"><b>Định dạng:</b> ${s.format}</p>
+      <p style="color:#b45309; background:#fffbeb; padding:8px 12px; border-radius:8px; font-weight:600;">💡 ${s.tip}</p>
+    </div>
+  `).join("");
+
+  let exHtml = LISTENING_OVERVIEW.examples.map(ex => renderMCQQuestionBox("listen_ex_" + ex.id, {
+    qNum: ex.id.toUpperCase(),
+    question: ex.question,
+    questionVi: ex.questionVi,
+    image: ex.image,
+    options: ex.options,
+    answer: ex.answer,
+    transcript: ex.transcript,
+    transcriptVi: ex.transcriptVi,
+    tip: ex.explanation
+  }, true)).join("");
+
+  return `
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">${LISTENING_OVERVIEW.title}</h2>
+        <span class="badge badge-purple">25 câu / 45 phút</span>
+      </div>
+      ${structHtml}
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">🎯 2 VÍ DỤ PHÂN TÍCH MẪU TRONG ĐỀ CƯƠNG (Có xuất hiện lại ở Đề 06, 09, 10!)</h2>
+      </div>
+      ${exHtml}
+    </div>
+  `;
+}
+
+function renderListeningTest(test) {
+  // Tính điểm Part 1 + Part 2 đã làm
+  const prefix = `listen_${test.id}_`;
+  let correctCount = 0;
+  let answeredCount = 0;
+  [...test.part1, ...test.part2].forEach(q => {
+    const uAns = STATE.userAnswers[prefix + q.qNum];
+    if (uAns) {
+      answeredCount++;
+      if (uAns === q.answer) correctCount++;
+    }
+  });
+  test.part3.blanks.forEach(b => {
+    const uAns = (STATE.userAnswers[prefix + "b" + b.qNum] || "").trim().toLowerCase();
+    if (uAns) {
+      answeredCount++;
+      const valid = [b.answer, ...(b.altAnswers || [])].map(x => x.toLowerCase());
+      if (valid.includes(uAns)) correctCount++;
+    }
+  });
+
+  const p1Html = test.part1.map(q => renderMCQQuestionBox(prefix + q.qNum, q, true)).join("");
+  const p2Html = test.part2.map(q => renderMCQQuestionBox(prefix + q.qNum, q, false)).join("");
+
+  // Part 3: Điền từ vào chỗ trống + Word Bank cho người mất gốc
+  const p3 = test.part3;
+  const wordBankChips = p3.blanks.map(b => `
+    <span class="word-chip" onclick="fillNextEmptyListeningBlank('${test.id}', '${b.answer.replace(/'/g, "\\'")}')" title="Bấm để điền nhanh từ này vào ô trống">
+      ${b.answer}
+    </span>
+  `).join("");
+
+  const blanksHtml = p3.blanks.map(b => {
+    const key = prefix + "b" + b.qNum;
+    const val = STATE.userAnswers[key] || "";
+    const valid = [b.answer, ...(b.altAnswers || [])].map(x => x.toLowerCase());
+    const isAnswered = val.trim().length > 0;
+    const isCorrect = isAnswered && valid.includes(val.trim().toLowerCase());
+    const inputClass = isAnswered ? (isCorrect ? "blank-input correct" : "blank-input wrong") : "blank-input";
+
+    return `
+      <div class="blank-row">
+        <div><span class="badge badge-blue">Câu (${b.qNum})</span></div>
+        <div style="font-size:0.9rem; color:var(--text-muted);">${b.context.replace(/\[.*?\]/, "<b>[ ... ]</b>")}</div>
+        <div>
+          <input type="text" class="${inputClass}" placeholder="Nhập từ (${b.qNum})..." value="${val.replace(/"/g, '&quot;')}"
+            onchange="handleBlankInput('${key}', this.value)" />
+        </div>
+        <div style="font-size:0.88rem;">
+          ${(STATE.showBilingual || isAnswered) ? `<span style="color:#15803d; font-weight:700;">Đáp án: ${b.answer}</span> <br><span style="color:#b45309;">💡 ${b.hint}</span>` : `<span style="color:#94a3b8;">Gõ đáp án hoặc bật chế độ Hiện Mẹo</span>`}
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  return `
+    <div class="score-banner">
+      <div>
+        <div class="score-text">🎧 ${test.title}: Đúng ${correctCount} / 25 câu (Đã làm: ${answeredCount}/25)</div>
+        <div style="font-size:0.86rem; color:#047857;">${test.subtitle}</div>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="action-btn outline" onclick="fillAllListeningPart3('${test.id}')">✨ Điền mẫu 12 từ Part 3</button>
+        <button class="action-btn" style="background:#dc2626;" onclick="resetTestAnswers('${prefix}')">🔄 Làm lại đề này</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title">PHẦN 1 (Câu 1 - 7): Nghe hội thoại ngắn & Chọn tranh đúng A, B, C (7 điểm)</h3>
+        <span class="badge badge-blue">7 câu trắc nghiệm tranh</span>
+      </div>
+      ${p1Html}
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title">PHẦN 2 (Câu 8 - 13): Nghe 6 đoạn hội thoại & Chọn đáp án A, B, C (6 điểm)</h3>
+        <span class="badge badge-purple">6 câu trắc nghiệm</span>
+      </div>
+      ${p2Html}
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">${p3.title} (12 điểm)</h3>
+          <p style="font-size:0.9rem; color:var(--text-muted);">${p3.instruction}</p>
+        </div>
+        ${renderTTSButtons(p3.textWithBlanks, p3.translationVi, true)}
+      </div>
+
+      <div class="bilingual-passage">
+        <div class="passage-col">
+          <h4>🇬🇧 Bài Nghe Điền Từ (Questions 14 - 25)</h4>
+          ${p3.textWithBlanks}
+        </div>
+        ${STATE.showBilingual ? `
+        <div class="passage-col vi-col">
+          <h4>🇻🇳 Bản Dịch Tiếng Việt & Giải Thích 12 Từ Điền</h4>
+          ${p3.translationVi}
+        </div>` : `
+        <div class="passage-col" style="display:flex; align-items:center; justify-content:center; color:var(--text-muted);">
+          Bấm “Hiện dịch & đáp án” nếu cần trợ giúp.
+        </div>`}
+      </div>
+
+      <div class="word-bank">
+        <div class="word-bank-title">🎁 HỘP TỪ GỢI Ý CHO NGƯỜI MẤT GỐC (Bấm vào từ bất kỳ để điền nhanh vào ô trống tiếp theo, hoặc tự gõ phím vào ô bên dưới):</div>
+        <div class="word-chips">${wordBankChips}</div>
+      </div>
+
+      <div>${blanksHtml}</div>
+    </div>
+  `;
+}
+
+// Component dùng chung để render 1 câu trắc nghiệm (Nghe Part 1, Part 2, Đọc Part 1, Part 4)
+function renderMCQQuestionBox(stateKey, q, isPictureCols = false) {
+  const userAns = STATE.userAnswers[stateKey];
+  const isAnswered = Boolean(userAns);
+  const isCorrect = userAns === q.answer;
+  const boxClass = isAnswered ? (isCorrect ? "question-box correct-box" : "question-box wrong-box") : "question-box";
+
+  const audioSource = q.transcript || q.signText || q.question || "";
+  const audioVi = q.transcriptVi || q.signVi || q.questionVi || "";
+
+  const optsHtml = q.options.map(opt => {
+    const optKey = typeof opt === "string" ? opt.trim().charAt(0) : opt.key;
+    const optText = typeof opt === "string" ? opt : opt.text;
+    let btnClass = "opt-btn";
+    if (isAnswered) {
+      if (optKey === userAns && isCorrect) btnClass += " selected-correct";
+      else if (optKey === userAns && !isCorrect) btnClass += " selected-wrong";
+      else if (optKey === q.answer) btnClass += " reveal-correct";
+    }
+    return `
+      <button class="${btnClass}" onclick="selectMCQAnswer('${stateKey}', '${optKey}')">
+        <span>${optText}</span>
+        ${isAnswered && optKey === q.answer ? `<span>✅ Đúng</span>` : (isAnswered && optKey === userAns && !isCorrect ? `<span>❌ Sai</span>` : ``)}
+      </button>
+    `;
+  }).join("");
+
+  const showExplain = STATE.showBilingual || isAnswered;
+
+  return `
+    <div class="${boxClass}">
+      <div class="q-header">
+        <div>
+          <div class="q-title-en">${q.question || `Question ${q.qNum}`}</div>
+          ${(STATE.showBilingual || isAnswered) && q.questionVi ? `<div class="q-title-vi">🇻🇳 ${q.questionVi}</div>` : ``}
+        </div>
+        ${q.noAudio ? "" : renderTTSButtons(audioSource, audioVi, true)}
+      </div>
+
+      ${q.image ? `<div class="q-image-wrap"><img src="${q.image}" alt="Question ${q.qNum}" loading="lazy" /></div>` : ``}
+
+      ${q.signText ? `
+        <div class="transcript-box" style="margin-bottom:10px; background:#f8fafc;">
+          <div class="transcript-en"><b>📌 Nội dung biển báo/tin nhắn:</b> ${q.signText}</div>
+          ${(STATE.showBilingual || isAnswered) && q.signVi ? `<div class="transcript-vi"><b>🇻🇳 Dịch nghĩa:</b> ${q.signVi}</div>` : ``}
+        </div>
+      ` : ``}
+
+      <div class="options-grid ${isPictureCols ? 'cols-3' : ''}">
+        ${optsHtml}
+      </div>
+
+      ${showExplain ? `
+        <div class="explain-box">
+          <div class="tip-line">🎯 Đáp án đúng: ${q.answer} — ${q.tip || q.explanation || ""}</div>
+          ${q.transcript ? `
+            <div class="transcript-box">
+              <div class="transcript-en"><b>🎙️ Lời thoại tiếng Anh (Tapescript):</b>\n${q.transcript}</div>
+              ${q.transcriptVi ? `<div class="transcript-vi"><b>🇻🇳 Dịch lời thoại sang Tiếng Việt:</b>\n${q.transcriptVi}</div>` : ``}
+            </div>
+          ` : ``}
+        </div>
+      ` : ``}
+    </div>
+  `;
+}
+
+window.selectMCQAnswer = function(stateKey, optKey) {
+  STATE.userAnswers[stateKey] = optKey;
+  renderMainContent();
+};
+
+window.handleBlankInput = function(stateKey, value) {
+  STATE.userAnswers[stateKey] = value;
+  renderMainContent();
+};
+
+window.fillNextEmptyListeningBlank = function(testId, word) {
+  const test = LISTENING_TESTS.find(t => t.id === testId);
+  if (!test) return;
+  const prefix = `listen_${test.id}_b`;
+  for (const b of test.part3.blanks) {
+    if (!STATE.userAnswers[prefix + b.qNum]) {
+      STATE.userAnswers[prefix + b.qNum] = word;
+      break;
+    }
+  }
+  renderMainContent();
+};
+
+window.fillAllListeningPart3 = function(testId) {
+  const test = LISTENING_TESTS.find(t => t.id === testId);
+  if (!test) return;
+  const prefix = `listen_${test.id}_b`;
+  test.part3.blanks.forEach(b => {
+    STATE.userAnswers[prefix + b.qNum] = b.answer;
+  });
+  renderMainContent();
+};
+
+window.resetTestAnswers = function(prefix) {
+  Object.keys(STATE.userAnswers).forEach(k => {
+    if (k.startsWith(prefix)) delete STATE.userAnswers[k];
+  });
+  renderMainContent();
+};
+
+// ==================== 3. KỸ NĂNG ĐỌC (READING B1 - 5 PHẦN) ====================
+window.selectReadingPart = function(part) {
+  stopSpeech();
+  STATE.readingPart = part;
+  STATE.readingTestIdx = 0;
+  renderMainContent();
+};
+
+window.selectReadingTestIdx = function(idx) {
+  stopSpeech();
+  STATE.readingTestIdx = idx;
+  renderMainContent();
+};
+
+function renderReadingSection() {
+  const parts = [
+    { id: "overview", label: "Hướng dẫn" },
+    { id: "p1", label: "Phần 1 · Biển báo" },
+    { id: "p2", label: "Phần 2 · Ghép người" },
+    { id: "p3", label: "Phần 3 · Đúng / Sai" },
+    { id: "p4", label: "Phần 4 · Đọc hiểu" },
+    { id: "p5", label: "Phần 5 · Điền từ" }
+  ];
+
+  const partNav = parts.map(p => `
+    <button class="sub-pill ${STATE.readingPart === p.id ? 'active' : ''}" onclick="selectReadingPart('${p.id}')">${p.label}</button>
+  `).join("");
+
+  let content = "";
+  if (STATE.readingPart === "overview") {
+    content = renderReadingOverview();
+  } else if (STATE.readingPart === "p1") {
+    content = renderReadingPart1();
+  } else if (STATE.readingPart === "p2") {
+    content = renderReadingPart2();
+  } else if (STATE.readingPart === "p3") {
+    content = renderReadingPart3();
+  } else if (STATE.readingPart === "p4") {
+    content = renderReadingPart4();
+  } else if (STATE.readingPart === "p5") {
+    content = renderReadingPart5();
+  }
+
+  return `<div class="sub-nav">${partNav}</div>${content}`;
+}
+
+function renderReadingOverview() {
+  const cards = READING_OVERVIEW.structure.map(s => `
+    <div class="question-box" style="border-left:4px solid var(--secondary);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <b style="font-size:1.05rem; color:var(--secondary);">${s.part}</b>
+        <span class="badge badge-purple">${s.points}</span>
+      </div>
+      <p style="margin-bottom:6px;"><b>Định dạng:</b> ${s.format}</p>
+      <p style="color:#b45309; background:#fffbeb; padding:8px 12px; border-radius:8px; font-weight:600;">💡 ${s.tip}</p>
+    </div>
+  `).join("");
+
+  return `
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">${READING_OVERVIEW.title}</h2>
+        <span class="badge badge-blue">35 câu / 30 điểm</span>
+      </div>
+      ${cards}
+    </div>
+  `;
+}
+
+function renderTestSelectorPills(testsArray) {
+  return `<div class="sub-nav" style="background:#f8fafc;">` + testsArray.map((t, idx) => `
+    <button class="sub-pill ${STATE.readingTestIdx === idx ? 'active' : ''}" onclick="selectReadingTestIdx(${idx})">${t.title.split(':')[0]}</button>
+  `).join("") + `</div>`;
+}
+
+function renderReadingPart1() {
+  const test = READING_PART1_TESTS[STATE.readingTestIdx] || READING_PART1_TESTS[0];
+  const prefix = `read_p1_${test.id}_`;
+  let correct = 0, answered = 0;
+  test.questions.forEach(q => {
+    const u = STATE.userAnswers[prefix + q.qNum];
+    if (u) { answered++; if (u === q.answer) correct++; }
+  });
+
+  const qHtml = test.questions.map(q => renderMCQQuestionBox(prefix + q.qNum, q, false)).join("");
+  return `
+    ${renderTestSelectorPills(READING_PART1_TESTS)}
+    <div class="score-banner">
+      <div class="score-text">📖 ${test.title}: Đúng ${correct} / 5 câu (Đã làm: ${answered}/5)</div>
+      <button class="action-btn" style="background:#dc2626;" onclick="resetTestAnswers('${prefix}')">🔄 Làm lại đề này</button>
+    </div>
+    <div class="card">${qHtml}</div>
+  `;
+}
+
+function renderReadingPart2() {
+  const test = READING_PART2_TESTS[STATE.readingTestIdx] || READING_PART2_TESTS[0];
+  const prefix = `read_p2_${test.id}_`;
+  let correct = 0, answered = 0;
+  test.questions.forEach(q => {
+    const u = STATE.userAnswers[prefix + q.qNum];
+    if (u) { answered++; if (u === q.answer) correct++; }
+  });
+
+  const passagesHtml = test.passages.map(p => `
+    <div class="question-box" style="background:#fff; border-left:4px solid var(--primary);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <b style="color:var(--primary-dark); font-size:1.02rem;">${p.title}</b>
+        ${renderTTSButtons(p.text, p.textVi, false)}
+      </div>
+      <div style="font-size:0.93rem; margin-bottom:6px;">${p.text}</div>
+      ${STATE.showBilingual ? `<div style="font-size:0.9rem; color:#0f766e; background:#f0fdf4; padding:8px 10px; border-radius:8px;">🇻🇳 <b>Dịch:</b> ${p.textVi}</div>` : ``}
+    </div>
+  `).join("");
+
+  const qHtml = test.questions.map(q => {
+    const key = prefix + q.qNum;
+    const uAns = STATE.userAnswers[key];
+    const isAnswered = Boolean(uAns);
+    const isCorrect = uAns === q.answer;
+    const boxClass = isAnswered ? (isCorrect ? "question-box correct-box" : "question-box wrong-box") : "question-box";
+
+    const btns = ["A", "B", "C", "D", "E"].map(letter => {
+      let c = "opt-btn";
+      if (isAnswered) {
+        if (letter === uAns && isCorrect) c += " selected-correct";
+        else if (letter === uAns && !isCorrect) c += " selected-wrong";
+        else if (letter === q.answer) c += " reveal-correct";
+      }
+      return `<button class="${c}" style="justify-content:center;" onclick="selectMCQAnswer('${key}', '${letter}')">Ghép đoạn ${letter}</button>`;
+    }).join("");
+
+    return `
+      <div class="${boxClass}">
+        <div class="q-header">
+          <div>
+            <div class="q-title-en">${q.text}</div>
+            ${(STATE.showBilingual || isAnswered) ? `<div class="q-title-vi">🇻🇳 ${q.textVi}</div>` : ``}
+          </div>
+          ${renderTTSButtons(q.text, q.textVi, false)}
+        </div>
+        <div class="options-grid cols-5">${btns}</div>
+        ${(STATE.showBilingual || isAnswered) ? `
+          <div class="explain-box">
+            <div class="tip-line">🎯 Đáp án đúng: Đoạn ${q.answer} — ${q.explanation}</div>
+          </div>
+        ` : ``}
+      </div>
+    `;
+  }).join("");
+
+  return `
+    ${renderTestSelectorPills(READING_PART2_TESTS)}
+    <div class="score-banner">
+      <div>
+        <div class="score-text">📖 ${test.title}: Đúng ${correct} / 5 câu (Đã làm: ${answered}/5)</div>
+        <div style="font-size:0.88rem; color:#047857;">${test.topicVi}</div>
+      </div>
+      <button class="action-btn" style="background:#dc2626;" onclick="resetTestAnswers('${prefix}')">🔄 Làm lại đề này</button>
+    </div>
+    <div class="card">
+      <div class="card-header"><h3 class="card-title">5 ĐOẠN VĂN LỰA CHỌN (A - E)</h3></div>
+      ${passagesHtml}
+    </div>
+    <div class="card">
+      <div class="card-header"><h3 class="card-title">5 NGƯỜI CẦN GHÉP (Questions 1 - 5)</h3></div>
+      ${qHtml}
+    </div>
+  `;
+}
+
+function renderReadingPart3() {
+  const test = READING_PART3_TESTS[STATE.readingTestIdx] || READING_PART3_TESTS[0];
+  const prefix = `read_p3_${test.id}_`;
+  let correct = 0, answered = 0;
+  test.questions.forEach(q => {
+    const u = STATE.userAnswers[prefix + q.qNum];
+    if (u) { answered++; if (u === q.answer) correct++; }
+  });
+
+  const qHtml = test.questions.map(q => {
+    const key = prefix + q.qNum;
+    const uAns = STATE.userAnswers[key];
+    const isAnswered = Boolean(uAns);
+    const isCorrect = uAns === q.answer;
+    const boxClass = isAnswered ? (isCorrect ? "question-box correct-box" : "question-box wrong-box") : "question-box";
+
+    const btns = [
+      { k: "T", label: "T - TRUE (Đúng với bài đọc)" },
+      { k: "F", label: "F - FALSE (Sai / Không đúng với bài đọc)" }
+    ].map(item => {
+      let c = "opt-btn";
+      if (isAnswered) {
+        if (item.k === uAns && isCorrect) c += " selected-correct";
+        else if (item.k === uAns && !isCorrect) c += " selected-wrong";
+        else if (item.k === q.answer) c += " reveal-correct";
+      }
+      return `<button class="${c}" onclick="selectMCQAnswer('${key}', '${item.k}')"><span>${item.label}</span></button>`;
+    }).join("");
+
+    return `
+      <div class="${boxClass}">
+        <div class="q-header">
+          <div>
+            <div class="q-title-en">${q.text}</div>
+            ${(STATE.showBilingual || isAnswered) ? `<div class="q-title-vi">🇻🇳 ${q.textVi}</div>` : ``}
+          </div>
+          ${renderTTSButtons(q.text, q.textVi, false)}
+        </div>
+        <div class="options-grid cols-3">${btns}</div>
+        ${(STATE.showBilingual || isAnswered) ? `
+          <div class="explain-box">
+            <div class="tip-line">🎯 Đáp án: ${q.answer === 'T' ? 'T (ĐÚNG)' : 'F (SAI)'} — ${q.explanation}</div>
+          </div>
+        ` : ``}
+      </div>
+    `;
+  }).join("");
+
+  return `
+    ${renderTestSelectorPills(READING_PART3_TESTS)}
+    <div class="score-banner">
+      <div>
+        <div class="score-text">📖 ${test.title}: Đúng ${correct} / 10 câu (Đã làm: ${answered}/10)</div>
+        ${STATE.showBilingual ? `<div style="font-size:0.86rem; color:#047857;">⚡ Mã nhớ nhanh: <b>${test.quickKey}</b></div>` : ``}
+      </div>
+      <button class="action-btn" style="background:#dc2626;" onclick="resetTestAnswers('${prefix}')">🔄 Làm lại đề này</button>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title">BÀI ĐỌC SONG NGỮ ANH - VIỆT</h3>
+        ${renderTTSButtons(test.passage, test.passageVi, false)}
+      </div>
+      <div class="bilingual-passage">
+        <div class="passage-col"><h4>🇬🇧 Văn bản gốc Tiếng Anh</h4>${test.passage}</div>
+        ${STATE.showBilingual ? `<div class="passage-col vi-col"><h4>🇻🇳 Tóm tắt & Dịch nghĩa Tiếng Việt</h4>${test.passageVi}</div>` : `<div class="passage-col">Đang ẩn bản dịch Tiếng Việt</div>`}
+      </div>
+      <h3 class="card-title" style="margin-bottom:12px;">10 CÂU HỎI ĐÚNG / SAI (TRUE / FALSE)</h3>
+      ${qHtml}
+    </div>
+  `;
+}
+
+function renderReadingPart4() {
+  const test = READING_PART4_TESTS[STATE.readingTestIdx] || READING_PART4_TESTS[0];
+  const prefix = `read_p4_${test.id}_`;
+  let correct = 0, answered = 0;
+  test.questions.forEach(q => {
+    const u = STATE.userAnswers[prefix + q.qNum];
+    if (u) { answered++; if (u === q.answer) correct++; }
+  });
+
+  const qHtml = test.questions.map(q => renderMCQQuestionBox(prefix + q.qNum, q, false)).join("");
+
+  return `
+    ${renderTestSelectorPills(READING_PART4_TESTS)}
+    <div class="score-banner">
+      <div>
+        <div class="score-text">📖 ${test.title}: Đúng ${correct} / 5 câu (Đã làm: ${answered}/5)</div>
+        ${STATE.showBilingual ? `<div style="font-size:0.86rem; color:#047857;">⚡ Mã nhớ nhanh: <b>${test.quickKey}</b></div>` : ``}
+      </div>
+      <button class="action-btn" style="background:#dc2626;" onclick="resetTestAnswers('${prefix}')">🔄 Làm lại đề này</button>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title">BÀI ĐỌC SONG NGỮ ANH - VIỆT</h3>
+        ${renderTTSButtons(test.passage, test.passageVi, false)}
+      </div>
+      <div class="bilingual-passage">
+        <div class="passage-col"><h4>🇬🇧 Văn bản Tiếng Anh</h4>${test.passage}</div>
+        ${STATE.showBilingual ? `<div class="passage-col vi-col"><h4>🇻🇳 Bản dịch & Ý chính Tiếng Việt</h4>${test.passageVi}</div>` : `<div class="passage-col">Đang ẩn bản dịch Tiếng Việt</div>`}
+      </div>
+      <h3 class="card-title" style="margin-bottom:12px;">5 CÂU HỎI TRẮC NGHIỆM (A, B, C, D)</h3>
+      ${qHtml}
+    </div>
+  `;
+}
+
+function renderReadingPart5() {
+  const test = READING_PART5_TESTS[STATE.readingTestIdx] || READING_PART5_TESTS[0];
+  const prefix = `read_p5_${test.id}_`;
+  let correct = 0, answered = 0;
+  test.questions.forEach(q => {
+    const u = STATE.userAnswers[prefix + q.qNum];
+    if (u) { answered++; if (u === q.answer) correct++; }
+  });
+
+  const qHtml = test.questions.map(q => renderMCQQuestionBox(prefix + q.qNum, {
+    qNum: q.qNum,
+    question: `Chỗ trống ${q.qNum}`,
+    noAudio: true,
+    options: q.options,
+    answer: q.answer,
+    explanation: q.explanation
+  }, true)).join("");
+
+  return `
+    ${renderTestSelectorPills(READING_PART5_TESTS)}
+    <div class="score-banner">
+      <div>
+        <div class="score-text">🔥 ${test.title}: Đúng ${correct} / 10 câu (Đã làm: ${answered}/10 - Chiếm 10 điểm!)</div>
+        ${STATE.showBilingual ? `<div style="font-size:0.86rem; color:#047857;">⚡ Mã thuộc lòng 10 câu: <b>${test.quickKey}</b></div>` : ``}
+      </div>
+      <button class="action-btn" style="background:#dc2626;" onclick="resetTestAnswers('${prefix}')">🔄 Làm lại đề này</button>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title">ĐOẠN VĂN ĐIỀN TỪ (CLOZE TEST 1 - 10)</h3>
+        ${renderTTSButtons(test.passage, test.passageVi, false)}
+      </div>
+      <div class="bilingual-passage">
+        <div class="passage-col"><h4>🇬🇧 Đoạn văn có 10 chỗ trống</h4>${test.passage}</div>
+        ${STATE.showBilingual ? `<div class="passage-col vi-col"><h4>🇻🇳 Dịch nghĩa & Đáp án từng ô trống</h4>${test.passageVi}</div>` : `<div class="passage-col">Đang ẩn bản dịch Tiếng Việt</div>`}
+      </div>
+      <h3 class="card-title" style="margin-bottom:12px;">CHỌN ĐÁP ÁN A, B, C, D CHO 10 CHỖ TRỐNG</h3>
+      ${qHtml}
+    </div>
+  `;
+}
+
+// ==================== 4. KỸ NĂNG VIẾT (WRITING B1 - 3 PHẦN) ====================
+window.selectWritingTab = function(tab) {
+  stopSpeech();
+  STATE.writingTab = tab;
+  STATE.writingTestIdx = 0;
+  renderMainContent();
+};
+
+window.selectWritingTestIdx = function(idx) {
+  stopSpeech();
+  STATE.writingTestIdx = idx;
+  renderMainContent();
+};
+
+window.setWritingP1Mode = function(mode) {
+  STATE.writingP1Mode = mode;
+  renderMainContent();
+};
+
+function renderWritingSection() {
+  const tabs = [
+    { id: "overview", label: "Hướng dẫn" },
+    { id: "p1", label: "Phần 1 · Viết lại câu" },
+    { id: "p2", label: "Phần 2 · Email" },
+    { id: "p3", label: "Phần 3 · Đoạn văn" }
+  ];
+
+  const nav = tabs.map(t => `
+    <button class="sub-pill ${STATE.writingTab === t.id ? 'active' : ''}" onclick="selectWritingTab('${t.id}')">${t.label}</button>
+  `).join("");
+
+  let body = "";
+  if (STATE.writingTab === "overview") body = renderWritingOverview();
+  else if (STATE.writingTab === "p1") body = renderWritingPart1();
+  else if (STATE.writingTab === "p2") body = renderWritingPart2();
+  else if (STATE.writingTab === "p3") body = renderWritingPart3();
+
+  return `<div class="sub-nav">${nav}</div>${body}`;
+}
+
+function renderWritingOverview() {
+  const structHtml = WRITING_OVERVIEW.structure.map(s => `
+    <div class="question-box" style="border-left:4px solid #16a34a;">
+      <b style="color:#15803d; font-size:1.03rem;">${s.part}</b>
+      <p style="margin:4px 0;"><b>Yêu cầu:</b> ${s.format}</p>
+      <p style="color:#b45309; background:#fffbeb; padding:8px 10px; border-radius:8px; font-weight:600;">💡 ${s.tip}</p>
+    </div>
+  `).join("");
+
+  const formulasHtml = WRITING_OVERVIEW.formulas.map(f => `
+    <tr>
+      <td><b>#${f.id}</b></td>
+      <td><b style="color:var(--primary-dark);">${f.rule}</b><br><span style="color:#0f766e; font-size:0.86rem;">Ý nghĩa: ${f.mean}</span></td>
+      <td>${f.ex}</td>
+    </tr>
+  `).join("");
+
+  return `
+    <div class="card">
+      <div class="card-header"><h2 class="card-title">${WRITING_OVERVIEW.title}</h2></div>
+      ${structHtml}
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h2 class="card-title">🛠️ 2 KHUNG SƯỜN VIẾT EMAIL VẠN NĂNG (HỌC THUỘC ĐỂ LẮP VÀO MỌI ĐỀ THI!)</h2></div>
+      <div class="bilingual-passage">
+        <div class="passage-col">
+          <h4>${WRITING_OVERVIEW.emailTemplates.informal.title}</h4>
+          ${renderTTSButtons(WRITING_OVERVIEW.emailTemplates.informal.template, WRITING_OVERVIEW.emailTemplates.informal.templateVi)}
+          <div style="margin-top:8px; font-weight:700; color:#1e3a8a;">${WRITING_OVERVIEW.emailTemplates.informal.template}</div>
+          <div style="margin-top:8px; color:#0f766e; font-size:0.9rem;">🇻🇳 ${WRITING_OVERVIEW.emailTemplates.informal.templateVi}</div>
+        </div>
+        <div class="passage-col">
+          <h4>${WRITING_OVERVIEW.emailTemplates.formal.title}</h4>
+          ${renderTTSButtons(WRITING_OVERVIEW.emailTemplates.formal.template, WRITING_OVERVIEW.emailTemplates.formal.templateVi)}
+          <div style="margin-top:8px; font-weight:700; color:#1e3a8a;">${WRITING_OVERVIEW.emailTemplates.formal.template}</div>
+          <div style="margin-top:8px; color:#0f766e; font-size:0.9rem;">🇻🇳 ${WRITING_OVERVIEW.emailTemplates.formal.templateVi}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h2 class="card-title">📐 BẢNG 13 NHÓM CÔNG THỨC VIẾT LẠI CÂU TRONG ĐỀ CƯƠNG</h2></div>
+      <div style="overflow-x:auto;">
+        <table class="quick-table">
+          <thead><tr><th>STT</th><th>Công thức chuyển đổi</th><th>Ví dụ trong đề cương</th></tr></thead>
+          <tbody>${formulasHtml}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderWritingPart1() {
+  const testPills = `<div class="sub-nav" style="background:#f8fafc;">` +
+    `<button class="sub-pill ${STATE.writingTestIdx === -1 ? 'active' : ''}" onclick="selectWritingTestIdx(-1)">🔥 Tất cả 50 câu (10 Đề)</button>` +
+    WRITING_PART1_TESTS.map((t, idx) => `
+      <button class="sub-pill ${STATE.writingTestIdx === idx ? 'active' : ''}" onclick="selectWritingTestIdx(${idx})">Test ${idx + 1 < 10 ? '0' + (idx + 1) : idx + 1}</button>
+    `).join("") + `</div>`;
+
+  const selectedTests = STATE.writingTestIdx === -1 ? WRITING_PART1_TESTS : [WRITING_PART1_TESTS[STATE.writingTestIdx] || WRITING_PART1_TESTS[0]];
+
+  let totalQ = 0, correct = 0, answered = 0;
+  selectedTests.forEach(t => {
+    t.questions.forEach(q => {
+      totalQ++;
+      const k = `write_p1_${t.id}_${q.qNum}`;
+      const u = (STATE.userAnswers[k] || "").trim().toLowerCase();
+      if (u) {
+        answered++;
+        const valid = [q.answer, ...(q.altAnswers || [])].map(x => x.toLowerCase());
+        if (valid.includes(u)) correct++;
+      }
+    });
+  });
+
+  const testsHtml = selectedTests.map(t => {
+    const qList = t.questions.map(q => {
+      const k = `write_p1_${t.id}_${q.qNum}`;
+      const uVal = STATE.userAnswers[k] || "";
+      const valid = [q.answer, ...(q.altAnswers || [])].map(x => x.toLowerCase());
+      const isAnswered = uVal.trim().length > 0;
+      const isCorrect = isAnswered && valid.includes(uVal.trim().toLowerCase());
+      const boxClass = isAnswered ? (isCorrect ? "question-box correct-box" : "question-box wrong-box") : "question-box";
+
+      let interactionHtml = "";
+      if (STATE.writingP1Mode === "quiz") {
+        interactionHtml = `<div class="options-grid cols-3">` + q.options.map(opt => {
+          let c = "opt-btn";
+          if (isAnswered) {
+            if (opt.toLowerCase() === uVal.toLowerCase() && isCorrect) c += " selected-correct";
+            else if (opt.toLowerCase() === uVal.toLowerCase() && !isCorrect) c += " selected-wrong";
+            else if (valid.includes(opt.toLowerCase())) c += " reveal-correct";
+          }
+          return `<button class="${c}" onclick="selectMCQAnswer('${k}', '${opt.replace(/'/g, "\\'")}')"><span>${opt}</span></button>`;
+        }).join("") + `</div>`;
+      } else {
+        const inpClass = isAnswered ? (isCorrect ? "blank-input correct" : "blank-input wrong") : "blank-input";
+        interactionHtml = `
+          <div style="margin-top:10px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <input type="text" class="${inpClass}" style="max-width:320px;" placeholder="Gõ tối đa 3 từ vào đây..."
+              value="${uVal.replace(/"/g, '&quot;')}" onchange="handleBlankInput('${k}', this.value)" />
+            <span style="font-size:0.85rem; color:var(--text-muted);">(Nhấn Enter hoặc bấm ra ngoài để chấm)</span>
+          </div>
+        `;
+      }
+
+      const fullCompletedSentence = `${q.rewritePrefix} ${q.answer} ${q.rewriteSuffix}`;
+
+      return `
+        <div class="${boxClass}">
+          <div class="q-header">
+            <div>
+              <div class="q-title-en">Câu gốc: ${q.original}</div>
+              ${(STATE.showBilingual || isAnswered) ? `<div class="q-title-vi">🇻🇳 Dịch câu gốc: ${q.originalVi}</div>` : ``}
+            </div>
+            ${renderTTSButtons(fullCompletedSentence, q.rewriteVi, false)}
+          </div>
+
+          <div style="background:#fff; padding:12px 14px; border-radius:10px; border:1px solid #cbd5e1; font-size:1rem; font-weight:700; color:#1e3a8a;">
+            👉 Viết lại: ${q.rewritePrefix} <span style="color:#dc2626; text-decoration:underline;">&nbsp;&nbsp;(${isAnswered ? uVal : "............."})&nbsp;&nbsp;</span> ${q.rewriteSuffix}
+          </div>
+
+          ${interactionHtml}
+
+          ${(STATE.showBilingual || isAnswered) ? `
+            <div class="explain-box">
+              <div class="tip-line">✅ Từ cần điền: "${q.answer}" ${q.altAnswers && q.altAnswers.length > 1 ? `(Chấp nhận cả: ${q.altAnswers.join(" / ")})` : ""}</div>
+              <div style="color:#0f766e; font-weight:600; margin-bottom:4px;">🇻🇳 Dịch câu viết lại: ${q.rewriteVi}</div>
+              <div>💡 <b>Công thức:</b> ${q.explanation}</div>
+            </div>
+          ` : ``}
+        </div>
+      `;
+    }).join("");
+
+    return `
+      <div class="card">
+        <div class="card-header"><h3 class="card-title">${t.title}</h3></div>
+        ${qList}
+      </div>
+    `;
+  }).join("");
+
+  return `
+    ${testPills}
+    <div class="score-banner">
+      <div>
+        <div class="score-text">✍️ Viết lại câu Part 1: Đúng ${correct} / ${totalQ} câu (Đã làm: ${answered}/${totalQ})</div>
+        <div style="font-size:0.86rem; color:#047857;">Chọn chế độ Trắc nghiệm để làm quen nhanh hoặc Tự gõ chữ để luyện chính tả!</div>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="action-btn ${STATE.writingP1Mode === 'quiz' ? '' : 'outline'}" onclick="setWritingP1Mode('quiz')">Trắc nghiệm</button>
+        <button class="action-btn ${STATE.writingP1Mode === 'type' ? '' : 'outline'}" onclick="setWritingP1Mode('type')">Tự viết</button>
+        <button class="action-btn" style="background:#dc2626;" onclick="resetTestAnswers('write_p1_')">🔄 Làm lại</button>
+      </div>
+    </div>
+    ${testsHtml}
+  `;
+}
+
+function renderWritingPart2() {
+  const pills = `<div class="sub-nav" style="background:#f8fafc;">` + WRITING_PART2_TESTS.map((t, idx) => `
+    <button class="sub-pill ${STATE.writingTestIdx === idx ? 'active' : ''}" onclick="selectWritingTestIdx(${idx})">Đề Email ${idx + 1 < 10 ? '0' + (idx + 1) : idx + 1}</button>
+  `).join("") + `</div>`;
+
+  const test = WRITING_PART2_TESTS[STATE.writingTestIdx] || WRITING_PART2_TESTS[0];
+  const draftKey = `draft_email_${test.id}`;
+  const draftVal = STATE.userAnswers[draftKey] || "";
+  const wordCount = draftVal.trim() ? draftVal.trim().split(/\s+/).length : 0;
+
+  return `
+    ${pills}
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">${test.title}</h3>
+          <span class="badge badge-blue">${test.type} - Yêu cầu: 35 đến 45 từ (5 điểm)</span>
+        </div>
+        ${renderTTSButtons(test.sampleEasy, test.sampleEasyVi, false)}
+      </div>
+
+      <div class="bilingual-passage">
+        <div class="passage-col">
+          <h4>📋 Đề bài gốc Tiếng Anh (Prompt)</h4>
+          ${test.prompt}
+        </div>
+        <div class="passage-col vi-col">
+          <h4>🇻🇳 Dịch đề bài & Yêu cầu cần có</h4>
+          ${test.promptVi}
+        </div>
+      </div>
+
+      <div class="bilingual-passage">
+        <div class="passage-col" style="background:#eff6ff; border-color:#93c5fd;">
+          <h4>🌟 BÀI EMAIL MẪU SIÊU NGẮN DỄ THUỘC CHO NGƯỜI MẤT GỐC</h4>
+          <div style="font-weight:700; color:#1e3a8a; font-size:1rem;">${test.sampleEasy}</div>
+        </div>
+        <div class="passage-col vi-col">
+          <h4>🇻🇳 Dịch nghĩa từng câu bài mẫu</h4>
+          ${test.sampleEasyVi}
+        </div>
+      </div>
+
+      <div class="practice-editor">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <b>⌨️ KHUNG TẬP GÕ EMAIL CỦA BẠN (Hãy tập gõ lại bài mẫu để nhớ mặt chữ - Tự động đếm từ):</b>
+          <button class="action-btn outline" onclick="copySampleToDraft('${draftKey}', '${encodeURIComponent(test.sampleEasy)}')">📋 Điền bài mẫu vào khung để tập sửa</button>
+        </div>
+        <textarea class="practice-textarea" placeholder="Gõ bức thư email của bạn vào đây (Dear ...,)..."
+          oninput="updateDraftText('${draftKey}', this.value, 'wc_${test.id}', 35)">${draftVal}</textarea>
+        <div class="word-count-bar" id="wc_${test.id}">
+          <span>Số từ hiện tại: <b>${wordCount}</b> từ (Chuẩn bài thi: 35 - 50 từ)</span>
+          <span style="color:${wordCount >= 35 ? '#16a34a' : '#d97706'};">${wordCount >= 35 ? '✅ Đã đạt đủ số từ yêu cầu!' : '⚠️ Cần viết thêm cho đủ ít nhất 35 từ'}</span>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderWritingPart3() {
+  const pills = `<div class="sub-nav" style="background:#f8fafc;">` + WRITING_PART3_TESTS.map((t, idx) => `
+    <button class="sub-pill ${STATE.writingTestIdx === idx ? 'active' : ''}" onclick="selectWritingTestIdx(${idx})">Đề Đoạn văn ${idx + 1 < 10 ? '0' + (idx + 1) : idx + 1}</button>
+  `).join("") + `</div>`;
+
+  const test = WRITING_PART3_TESTS[STATE.writingTestIdx] || WRITING_PART3_TESTS[0];
+  const draftKey = `draft_para_${test.id}`;
+  const draftVal = STATE.userAnswers[draftKey] || "";
+  const wordCount = draftVal.trim() ? draftVal.trim().split(/\s+/).length : 0;
+
+  const vocabChips = test.vocab.map(v => `<span class="word-chip" style="cursor:default;">📌 ${v}</span>`).join("");
+
+  return `
+    ${pills}
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">${test.title}</h3>
+          <span class="badge badge-green">15 Điểm Viết + Dùng chung cho Phần 2 Thi Nói!</span>
+        </div>
+        ${renderTTSButtons(test.sampleEasy, test.sampleEasyVi, false)}
+      </div>
+
+      <div class="question-box" style="background:#fffbeb; border-color:#fde047;">
+        <div class="q-title-en">📋 Đề bài: ${test.prompt}</div>
+        <div class="q-title-vi">🇻🇳 Dịch đề: ${test.promptVi} (Lưu ý: Viết liền 1 đoạn văn duy nhất từ 120 - 150 từ, không xuống dòng!)</div>
+      </div>
+
+      <div class="bilingual-passage">
+        <div class="passage-col" style="background:#eff6ff; border-color:#93c5fd;">
+          <h4>🌟 ĐOẠN VĂN MẪU CÂU NGẮN DỄ THUỘC (HỌC 1 ĐƯỢC 2)</h4>
+          <div style="font-weight:600; color:#1e3a8a; font-size:0.98rem; line-height:1.7;">${test.sampleEasy}</div>
+        </div>
+        <div class="passage-col vi-col">
+          <h4>🇻🇳 Dịch Tiếng Việt Từng Câu</h4>
+          <div style="line-height:1.7;">${test.sampleEasyVi}</div>
+        </div>
+      </div>
+
+      <div class="word-bank">
+        <div class="word-bank-title">🔑 TỪ VỰNG CỐT LÕI ĂN ĐIỂM CỦA CHỦ ĐỀ NÀY:</div>
+        <div class="word-chips">${vocabChips}</div>
+      </div>
+
+      <div class="practice-editor">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <b>⌨️ KHUNG TẬP GÕ ĐOẠN VĂN (Tự động đếm từ chuẩn 120 - 150 từ):</b>
+          <button class="action-btn outline" onclick="copySampleToDraft('${draftKey}', '${encodeURIComponent(test.sampleEasy)}')">📋 Chép bài mẫu xuống để tập gõ</button>
+        </div>
+        <textarea class="practice-textarea" style="min-height:160px;" placeholder="Tập gõ lại đoạn văn 120-150 từ vào đây..."
+          oninput="updateDraftText('${draftKey}', this.value, 'wc_${test.id}', 120)">${draftVal}</textarea>
+        <div class="word-count-bar" id="wc_${test.id}">
+          <span>Số từ hiện tại: <b>${wordCount}</b> từ (Yêu cầu: ít nhất 120 từ)</span>
+          <span style="color:${wordCount >= 120 ? '#16a34a' : '#d97706'};">${wordCount >= 120 ? '✅ Tuyệt vời! Đã đủ từ 120 từ trở lên!' : `⚠️ Còn thiếu ${120 - wordCount} từ nữa để đạt mốc 120 từ`}</span>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+window.copySampleToDraft = function(draftKey, encodedSample) {
+  STATE.userAnswers[draftKey] = decodeURIComponent(encodedSample);
+  renderMainContent();
+};
+
+window.updateDraftText = function(draftKey, val, counterId, targetWords) {
+  STATE.userAnswers[draftKey] = val;
+  const wc = val.trim() ? val.trim().split(/\s+/).length : 0;
+  const el = document.getElementById(counterId);
+  if (el) {
+    el.innerHTML = `
+      <span>Số từ hiện tại: <b>${wc}</b> từ (Yêu cầu: ít nhất ${targetWords} từ)</span>
+      <span style="color:${wc >= targetWords ? '#16a34a' : '#d97706'};">${wc >= targetWords ? '✅ Đã đạt đủ số từ yêu cầu!' : `⚠️ Còn thiếu ${targetWords - wc} từ nữa`}</span>
+    `;
+  }
+};
+
+// ==================== 5. KỸ NĂNG NÓI (SPEAKING B1 - 10 ĐỀ + QUIZ PHẢN XẠ) ====================
+window.selectSpeakingTab = function(tabId) {
+  stopSpeech();
+  STATE.speakingTab = tabId;
+  renderMainContent();
+};
+
+function renderSpeakingSection() {
+  const pills = `<label class="test-picker">Chọn bài <select aria-label="Chọn đề speaking" onchange="selectSpeakingTab(this.value)">
+    <option value="overview" ${STATE.speakingTab === 'overview' ? 'selected' : ''}>Hướng dẫn</option>
+    ${SPEAKING_TESTS.map((t, idx) => `<option value="${t.id}" ${STATE.speakingTab === t.id ? 'selected' : ''}>Đề ${idx + 1}</option>`).join('')}
+  </select></label>`;
+
+  let body = "";
+  if (STATE.speakingTab === "overview") {
+    body = renderSpeakingOverview();
+  } else {
+    const test = SPEAKING_TESTS.find(t => t.id === STATE.speakingTab) || SPEAKING_TESTS[0];
+    body = renderSpeakingTest(test);
+  }
+
+  return `<div class="sub-nav">${pills}</div>${body}`;
+}
+
+function renderSpeakingOverview() {
+  const phrasesHtml = SPEAKING_OVERVIEW.survivalPhrases.map(p => `
+    <div class="question-box" style="border-left:4px solid #db2777;">
+      <div class="q-header">
+        <b style="color:#be185d; font-size:1.03rem;">${p.situation}</b>
+        ${renderTTSButtons(p.en, p.vi, false)}
+      </div>
+      <div style="font-size:1.05rem; font-weight:800; color:#1e3a8a; margin-bottom:4px;">🗣️ "${p.en}"</div>
+      <details class="pronounce-box"><summary>Gợi ý cách đọc</summary><p>${p.pronounce}</p></details>
+      <div style="margin-top:6px; color:#0f766e; font-weight:600;">🇻🇳 <b>Dịch nghĩa:</b> ${p.vi}</div>
+    </div>
+  `).join("");
+
+  return `
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">${SPEAKING_OVERVIEW.title}</h2>
+        <span class="badge badge-purple">3 Phần / 10 - 12 phút</span>
+      </div>
+      <div style="background:#fef3c7; border:2px solid #f59e0b; padding:14px 16px; border-radius:12px; font-weight:700; color:#92400e; margin-bottom:18px;">
+        💡 ${SPEAKING_OVERVIEW.goldenSecret}
+      </div>
+      <h3 style="margin-bottom:12px;">5 mẫu câu giao tiếp</h3>
+      ${phrasesHtml}
+    </div>
+  `;
+}
+
+function renderSpeakingTest(test) {
+  const p1Html = test.part1.map(item => `
+    <div class="question-box">
+      <div class="q-header">
+        <div>
+          <div class="q-title-en">👩‍🏫 Giám khảo hỏi: ${item.q}</div>
+          ${STATE.showBilingual ? `<div class="q-title-vi">🇻🇳 Dịch câu hỏi: ${item.qVi}</div>` : ""}
+        </div>
+        ${renderTTSButtons(item.a, item.aVi, false)}
+      </div>
+      <div style="background:#eff6ff; border-left:4px solid #2563eb; padding:10px 14px; border-radius:8px; margin-top:6px;">
+        <div style="font-weight:700; color:#1e3a8a;">🙋 Câu trả lời mẫu dễ đọc nhất: "${item.a}"</div>
+        ${STATE.showBilingual ? `<div style="color:#0f766e; font-size:0.9rem; margin-top:4px;">🇻🇳 <b>Dịch trả lời:</b> ${item.aVi}</div>` : ""}
+      </div>
+    </div>
+  `).join("");
+
+  const p3Html = test.part3.map(item => `
+    <div class="question-box">
+      <div class="q-header">
+        <div>
+          <div class="q-title-en">👩‍🏫 Giám khảo hỏi thảo luận: ${item.q}</div>
+          ${STATE.showBilingual ? `<div class="q-title-vi">🇻🇳 Dịch câu hỏi: ${item.qVi}</div>` : ""}
+        </div>
+        ${renderTTSButtons(item.a, item.aVi, false)}
+      </div>
+      <div style="background:#f0fdf4; border-left:4px solid #16a34a; padding:10px 14px; border-radius:8px; margin-top:6px;">
+        <div style="font-weight:700; color:#14532d;">🙋 Câu trả lời mẫu: "${item.a}"</div>
+        ${STATE.showBilingual ? `<div style="color:#0f766e; font-size:0.9rem; margin-top:4px;">🇻🇳 <b>Dịch trả lời:</b> ${item.aVi}</div>` : ""}
+      </div>
+    </div>
+  `).join("");
+
+  // Tạo Quiz Phản Xạ Nói từ các câu hỏi riêng của đề này (câu 5, 6, 7 của Part 1 + câu 1, 2 của Part 3)
+  const specialQs = [...test.part1.slice(4), ...test.part3];
+  const quizHtml = specialQs.map((item, idx) => {
+    const qKey = `speak_quiz_${test.id}_${idx}`;
+    // Tạo 3 đáp án A, B, C từ các câu trả lời trong đề
+    const correctAnsText = item.a;
+    const wrong1 = specialQs[(idx + 1) % specialQs.length].a;
+    const wrong2 = specialQs[(idx + 2) % specialQs.length].a;
+    // Xáo trộn cố định theo idx
+    const pool = idx % 3 === 0
+      ? [{ key: "A", text: "A. " + correctAnsText }, { key: "B", text: "B. " + wrong1 }, { key: "C", text: "C. " + wrong2 }]
+      : (idx % 3 === 1
+        ? [{ key: "A", text: "A. " + wrong1 }, { key: "B", text: "B. " + correctAnsText }, { key: "C", text: "C. " + wrong2 }]
+        : [{ key: "A", text: "A. " + wrong1 }, { key: "B", text: "B. " + wrong2 }, { key: "C", text: "C. " + correctAnsText }]);
+    const rightLetter = idx % 3 === 0 ? "A" : (idx % 3 === 1 ? "B" : "C");
+
+    return renderMCQQuestionBox(qKey, {
+      qNum: idx + 1,
+      question: item.q,
+      transcript: item.q,
+      questionVi: item.qVi,
+      options: pool,
+      answer: rightLetter,
+      explanation: `Dịch câu trả lời đúng: "${item.aVi}"`
+    }, false);
+  }).join("");
+
+  return `
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">🗣️ ${test.title}</h2>
+        <span class="badge badge-blue">Bấm Giọng Nữ VN hoặc Giọng Nam VN để nghe và đọc nhại theo!</span>
+      </div>
+
+      <h3 class="card-title" style="margin-bottom:12px;">PHẦN 1: PHỎNG VẤN CÁ NHÂN - INTERVIEW (7 Câu hỏi - 2-3 phút)</h3>
+      ${p1Html}
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">PHẦN 2: NÓI CHỦ ĐỀ - LONG TURN (5 phút - Trùng chủ đề Viết Đoạn Văn!)</h3>
+          <span class="badge badge-green">Học thuộc đoạn này dùng được cho cả bài Viết 15 điểm</span>
+        </div>
+        ${renderTTSButtons(test.part2.sampleSpeech, test.part2.sampleSpeechVi, false)}
+      </div>
+
+      <div class="question-box" style="background:#fffbeb; border-color:#fde047;">
+        <div class="q-title-en" style="white-space:pre-line;">📋 Đề bài bốc thăm:\n${test.part2.prompt}</div>
+        <div class="q-title-vi" style="white-space:pre-line; margin-top:6px;">🇻🇳 Dịch đề:\n${test.part2.promptVi}</div>
+      </div>
+
+      <div class="bilingual-passage">
+        <div class="passage-col" style="background:#eff6ff; border-color:#93c5fd;">
+          <h4>🎙️ BÀI NÓI MẪU CÂU NGẮN DỄ ĐỌC NHẤT</h4>
+          <div style="font-weight:700; color:#1e3a8a; line-height:1.7;">${test.part2.sampleSpeech}</div>
+        </div>
+        ${STATE.showBilingual ? `<div class="passage-col vi-col">
+          <h4>Dịch nghĩa</h4>
+          <div style="line-height:1.7;">${test.part2.sampleSpeechVi}</div>
+        </div>` : ""}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title">PHẦN 3: THẢO LUẬN MỞ RỘNG - TWO-WAY DISCUSSION (3-4 phút)</h3>
+      </div>
+      ${p3Html}
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title">🎯 QUIZ LUYỆN PHẢN XẠ NÓI CHO ĐỀ NÀY (Ghép câu hỏi giám khảo với câu trả lời đúng)</h3>
+        <span class="badge badge-purple">5 câu trắc nghiệm phản xạ</span>
+      </div>
+      ${quizHtml}
+    </div>
+  `;
+}
+
+// Khởi chạy ứng dụng khi trang tải xong
+document.addEventListener("DOMContentLoaded", () => {
+  renderMainContent();
+});
