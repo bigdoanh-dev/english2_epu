@@ -1,0 +1,1816 @@
+// PHÒNG THI THỬ B1 — TÍNH GIỜ, ĐẦY ĐỦ 10 BỘ ĐỀ + CHẤM ĐIỂM TỰ ĐỘNG NÓI & VIẾT
+
+(function (global) {
+  "use strict";
+
+  const HISTORY_KEY = "b1_mock_history_v1";
+
+  const MODE_CONFIG = {
+    full: { id: "full", label: "Thi thử Full 4 kỹ năng", skills: ["listening", "reading", "writing", "speaking"], minutes: 147, maxScore: 100, desc: "Nghe (45p) + Đọc (45p) + Viết (45p) + Nói (12p)" },
+    listening: { id: "listening", label: "Chỉ thi Nghe (Listening)", skills: ["listening"], minutes: 45, maxScore: 25, desc: "25 câu (Part 1, 2, 3) · 45 phút" },
+    reading: { id: "reading", label: "Chỉ thi Đọc (Reading)", skills: ["reading"], minutes: 45, maxScore: 30, desc: "35 câu (Part 1–5) · 45 phút" },
+    writing: { id: "writing", label: "Chỉ thi Viết (Writing)", skills: ["writing"], minutes: 45, maxScore: 25, desc: "Viết lại câu + Email + Đoạn văn · 45 phút" },
+    speaking: { id: "speaking", label: "Chỉ thi Nói (Speaking)", skills: ["speaking"], minutes: 12, maxScore: 20, desc: "3 phần thu âm & chấm tự động · 12 phút" }
+  };
+
+  const TIME_MULTIPLIER = {
+    standard: { id: "standard", label: "Chuẩn phòng thi (1x)", mult: 1 },
+    relaxed: { id: "relaxed", label: "Thư giãn (1.5x)", mult: 1.5 },
+    unlimited: { id: "unlimited", label: "Không giới hạn (đếm tăng dần)", mult: 0 }
+  };
+
+  const SKILL_LABEL = {
+    listening: "🎧 Nghe",
+    reading: "📖 Đọc",
+    writing: "✍️ Viết",
+    speaking: "🗣️ Nói"
+  };
+
+  const EXAM_STATE = {
+    phase: "setup", // setup | active | grading | review
+    selectedExamKey: "de1", // de1..de10 | random
+    selectedMode: "full",
+    timeMode: "standard",
+    limitListening2x: true,
+    customReadP1Idx: null,
+    customReadP2Idx: null,
+    accent: "us",
+    voiceMode: "female",
+    speechRate: 1,
+
+    examData: null,
+    activeSkill: "listening",
+    answers: {},
+    flagged: {},
+    playCounts: {},
+    speakingResponses: { p1: [], p2: null, p3: [] },
+    audioUrls: {},
+
+    // Timer
+    timerInterval: null,
+    isPaused: false,
+    remainingSec: 0,
+    totalLimitSec: 0,
+    totalElapsedSec: 0,
+    skillElapsedSec: { listening: 0, reading: 0, writing: 0, speaking: 0 },
+
+    // Part 2 Speaking prep countdown
+    prepTimerInterval: null,
+    prepSecondsLeft: 0,
+
+    // Active recorder state
+    activeRecorder: null,
+    activeRecKey: null,
+    recLiveStatus: "",
+    recInterimText: "",
+
+    // Results & Review
+    gradeResult: null,
+    reviewFilter: "all", // all | wrong
+    aiFeedbacks: {}
+  };
+
+  // ==================== 1. ÂM THANH (DÙNG CHUNG AUDIO_FILES + TTS_COMMON) ====================
+  let currentAudio = null;
+  let playQueueToken = 0;
+
+  function setExamAudioStatus(msg) {
+    const el = document.getElementById("audioStatus");
+    if (el) el.textContent = msg || "";
+  }
+
+  function stopExamSpeech() {
+    playQueueToken++;
+    if (currentAudio) {
+      currentAudio.pause();
+      currentAudio = null;
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+  }
+
+  function playOneSegment(text, lang, male, token) {
+    return new Promise(resolve => {
+      if (token !== playQueueToken) return resolve();
+      const n = normText(text);
+      const prefix = lang === "en" && EXAM_STATE.accent === "gb" ? "gb" : lang;
+      const key = `${prefix}${male ? "M" : "F"}_${hashText(n)}`;
+      if (typeof AUDIO_FILES !== "undefined" && AUDIO_FILES.has(key)) {
+        setExamAudioStatus("");
+        const a = new Audio(`audio/${key}.mp3`);
+        a.playbackRate = EXAM_STATE.speechRate;
+        a.preservesPitch = true;
+        currentAudio = a;
+        a.onended = () => resolve();
+        a.onerror = () => {
+          setExamAudioStatus("Không tải được file âm thanh.");
+          resolve();
+        };
+        a.play().catch(() => {
+          setExamAudioStatus("Hãy bấm Nghe lại để phát âm thanh.");
+          resolve();
+        });
+      } else if ("speechSynthesis" in window) {
+        const u = new SpeechSynthesisUtterance(n);
+        u.lang = lang === "vi" ? "vi-VN" : EXAM_STATE.accent === "gb" ? "en-GB" : "en-US";
+        const voices = window.speechSynthesis.getVoices().filter(v => v.lang === u.lang);
+        u.voice = voices.find(v => /Natural|Neural|Premium|Enhanced/i.test(v.name)) || voices[0] || null;
+        u.rate = EXAM_STATE.speechRate;
+        setExamAudioStatus("Đang dùng giọng của thiết bị cho câu này.");
+        u.onend = u.onerror = () => resolve();
+        window.speechSynthesis.speak(u);
+      } else {
+        resolve();
+      }
+    });
+  }
+
+  async function speakExamText(text) {
+    stopExamSpeech();
+    const token = playQueueToken;
+    const male = EXAM_STATE.voiceMode === "male";
+    const turns = splitDialogue(text);
+    if (turns.length) {
+      for (const t of turns) {
+        if (token !== playQueueToken) break;
+        await playOneSegment(t.text, "en", t.male, token);
+      }
+    } else {
+      await playOneSegment(text, "en", male, token);
+    }
+  }
+
+  function buildListeningP3AudioText(p3) {
+    let txt = String(p3.textWithBlanks || "");
+    for (const b of p3.blanks || []) {
+      const reBlank = new RegExp(`\\(${b.qNum}\\)\\s*[_…\\.]+`);
+      if (reBlank.test(txt)) {
+        txt = txt.replace(reBlank, b.answer);
+      } else {
+        txt = txt.replace(new RegExp(`\\(${b.qNum}\\)`), b.answer);
+      }
+    }
+    return txt;
+  }
+
+  global.setExamAccent = v => {
+    stopExamSpeech();
+    EXAM_STATE.accent = v;
+  };
+  global.setExamVoiceMode = v => {
+    stopExamSpeech();
+    EXAM_STATE.voiceMode = v;
+  };
+  global.setExamSpeechRate = v => {
+    EXAM_STATE.speechRate = parseFloat(v) || 1;
+    if (currentAudio) currentAudio.playbackRate = EXAM_STATE.speechRate;
+  };
+  global.previewExamVoice = () => {
+    speakExamText("Good morning. Listen carefully to the instructions before you start your exam.");
+  };
+  global.stopExamSpeech = stopExamSpeech;
+
+  // ==================== 2. LỌC GỢI Ý ĐÁP ÁN KHI ĐANG THI ====================
+  const VI_CHAR_RE = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i;
+
+  function stripViHints(text) {
+    const src = String(text || "").trim();
+    // Gỡ phần dịch/mẹo tiếng Việt trong dấu ngoặc đơn ở cuối đáp án (vd: "(Năm 1970... - SAI!)")
+    return src.replace(/\s*\(([^()]*)\)\s*$/g, (full, inner) => {
+      return VI_CHAR_RE.test(inner) ? "" : full;
+    }).trim();
+  }
+
+  function cleanPictureOption(opt) {
+    const key = typeof opt === "string" ? opt.trim().charAt(0) : opt.key;
+    return { key, text: `Tranh ${key}` };
+  }
+
+  function cleanMCQOption(opt) {
+    const key = typeof opt === "string" ? opt.trim().charAt(0) : opt.key;
+    const rawText = typeof opt === "string" ? opt : opt.text;
+    return { key, text: stripViHints(rawText) };
+  }
+
+  // ==================== 3. GHÉP ĐỀ THI (10 BỘ ĐỀ + NGẪU NHIÊN) ====================
+  function pickRandom(arr) {
+    return arr[Math.floor(Math.random() * arr.length)];
+  }
+
+  function assembleExam(examKey, mode, opts = {}) {
+    const isRandom = examKey === "random";
+    let idx = 0;
+    if (!isRandom) {
+      const m = /^de(\d+)$/.exec(examKey);
+      idx = m ? Math.max(0, Math.min(9, parseInt(m[1], 10) - 1)) : 0;
+    }
+
+    const listening = isRandom ? pickRandom(LISTENING_TESTS) : LISTENING_TESTS[idx];
+    const p1Idx = opts.customReadP1Idx !== null && opts.customReadP1Idx !== undefined
+      ? opts.customReadP1Idx
+      : (isRandom ? Math.floor(Math.random() * READING_PART1_TESTS.length) : idx % READING_PART1_TESTS.length);
+    const p2Idx = opts.customReadP2Idx !== null && opts.customReadP2Idx !== undefined
+      ? opts.customReadP2Idx
+      : (isRandom ? Math.floor(Math.random() * READING_PART2_TESTS.length) : idx % READING_PART2_TESTS.length);
+
+    const reading = {
+      p1: READING_PART1_TESTS[p1Idx % READING_PART1_TESTS.length],
+      p2: READING_PART2_TESTS[p2Idx % READING_PART2_TESTS.length],
+      p3: isRandom ? pickRandom(READING_PART3_TESTS) : READING_PART3_TESTS[idx],
+      p4: isRandom ? pickRandom(READING_PART4_TESTS) : READING_PART4_TESTS[idx],
+      p5: isRandom ? pickRandom(READING_PART5_TESTS) : READING_PART5_TESTS[idx]
+    };
+
+    const writing = {
+      p1: isRandom ? pickRandom(WRITING_PART1_TESTS) : WRITING_PART1_TESTS[idx],
+      p2: isRandom ? pickRandom(WRITING_PART2_TESTS) : WRITING_PART2_TESTS[idx],
+      p3: isRandom ? pickRandom(WRITING_PART3_TESTS) : WRITING_PART3_TESTS[idx]
+    };
+
+    const speaking = isRandom ? pickRandom(SPEAKING_TESTS) : SPEAKING_TESTS[idx];
+    // Tìm bài Writing P3 khớp chủ đề với Speaking để lấy danh sách vocab chấm Speaking Part 2
+    const speakIdx = SPEAKING_TESTS.indexOf(speaking);
+    const matchingWritingP3ForSpeaking = speakIdx >= 0 ? WRITING_PART3_TESTS[speakIdx] : writing.p3;
+
+    const modeCfg = MODE_CONFIG[mode] || MODE_CONFIG.full;
+
+    return {
+      examKey,
+      title: isRandom ? "Đề Trộn Ngẫu Nhiên" : `Bộ Đề Thi Thử Số ${idx + 1 < 10 ? "0" + (idx + 1) : idx + 1}`,
+      mode: modeCfg.id,
+      skills: [...modeCfg.skills],
+      maxScore: modeCfg.maxScore,
+      baseMinutes: modeCfg.minutes,
+      listening,
+      reading,
+      writing,
+      speaking,
+      matchingWritingP3ForSpeaking
+    };
+  }
+
+  // ==================== 4. LỊCH SỬ LÀM BÀI (LOCALSTORAGE) ====================
+  function loadHistory() {
+    try {
+      const raw = localStorage.getItem(HISTORY_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      return Array.isArray(list) ? list : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveHistoryEntry(entry) {
+    try {
+      const list = loadHistory();
+      list.unshift(entry);
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, 30)));
+    } catch (_) {
+      // Bỏ qua nếu full storage
+    }
+  }
+
+  function getBestScoreMap() {
+    const best = {};
+    for (const h of loadHistory()) {
+      const key = `${h.examKey}_${h.mode}`;
+      if (!best[key] || h.pct > best[key].pct) {
+        best[key] = h;
+      }
+    }
+    return best;
+  }
+
+  global.clearExamHistory = function () {
+    try {
+      localStorage.removeItem(HISTORY_KEY);
+    } catch (_) {}
+    renderExam();
+  };
+
+  // ==================== 5. ĐẾM THỜI GIAN & TRẠNG THÁI ====================
+  function formatTime(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const hrs = Math.floor(s / 3600);
+    const mins = Math.floor((s % 3600) / 60);
+    const rem = s % 60;
+    const pad = n => (n < 10 ? "0" + n : String(n));
+    return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(rem)}` : `${pad(mins)}:${pad(rem)}`;
+  }
+
+  function stopTimers() {
+    if (EXAM_STATE.timerInterval) {
+      clearInterval(EXAM_STATE.timerInterval);
+      EXAM_STATE.timerInterval = null;
+    }
+    if (EXAM_STATE.prepTimerInterval) {
+      clearInterval(EXAM_STATE.prepTimerInterval);
+      EXAM_STATE.prepTimerInterval = null;
+    }
+  }
+
+  function startTimerLoop() {
+    stopTimers();
+    EXAM_STATE.timerInterval = setInterval(() => {
+      if (EXAM_STATE.phase !== "active" || EXAM_STATE.isPaused) return;
+      EXAM_STATE.totalElapsedSec++;
+      if (EXAM_STATE.activeSkill && EXAM_STATE.skillElapsedSec[EXAM_STATE.activeSkill] !== undefined) {
+        EXAM_STATE.skillElapsedSec[EXAM_STATE.activeSkill]++;
+      }
+
+      if (EXAM_STATE.timeMode !== "unlimited") {
+        EXAM_STATE.remainingSec = Math.max(0, EXAM_STATE.remainingSec - 1);
+        updateTimerDom();
+        if (EXAM_STATE.remainingSec === 0) {
+          stopTimers();
+          submitExam(true);
+        }
+      } else {
+        updateTimerDom();
+      }
+    }, 1000);
+  }
+
+  function updateTimerDom() {
+    const pill = document.getElementById("timerPill");
+    const disp = document.getElementById("timerDisplay");
+    if (!pill || !disp) return;
+
+    if (EXAM_STATE.timeMode === "unlimited") {
+      disp.textContent = formatTime(EXAM_STATE.totalElapsedSec);
+      pill.className = "timer-pill" + (EXAM_STATE.isPaused ? " paused" : "");
+    } else {
+      disp.textContent = formatTime(EXAM_STATE.remainingSec);
+      let cls = "timer-pill";
+      if (EXAM_STATE.isPaused) cls += " paused";
+      else if (EXAM_STATE.remainingSec <= 60) cls += " danger";
+      else if (EXAM_STATE.remainingSec <= 300) cls += " warn";
+      pill.className = cls;
+    }
+  }
+
+  global.togglePauseExam = function () {
+    if (EXAM_STATE.phase !== "active") return;
+    EXAM_STATE.isPaused = !EXAM_STATE.isPaused;
+    if (EXAM_STATE.isPaused) stopExamSpeech();
+    renderHeaderControls();
+    const mask = document.getElementById("pauseMask");
+    if (mask) mask.style.display = EXAM_STATE.isPaused ? "block" : "none";
+  };
+
+  // ==================== 6. TÍNH TIẾN ĐỘ CÂU HỎI ====================
+  function getSkillProgress(skill) {
+    const ed = EXAM_STATE.examData;
+    if (!ed) return { done: 0, total: 0 };
+    if (skill === "listening") {
+      const l = ed.listening;
+      let done = 0;
+      l.part1.forEach(q => { if (EXAM_STATE.answers[`l_p1_${q.qNum}`]) done++; });
+      l.part2.forEach(q => { if (EXAM_STATE.answers[`l_p2_${q.qNum}`]) done++; });
+      l.part3.blanks.forEach(b => { if ((EXAM_STATE.answers[`l_p3_${b.qNum}`] || "").trim()) done++; });
+      return { done, total: l.part1.length + l.part2.length + l.part3.blanks.length };
+    }
+    if (skill === "reading") {
+      const r = ed.reading;
+      let done = 0;
+      r.p1.questions.forEach(q => { if (EXAM_STATE.answers[`r_p1_${q.qNum}`]) done++; });
+      r.p2.questions.forEach(q => { if (EXAM_STATE.answers[`r_p2_${q.qNum}`]) done++; });
+      r.p3.questions.forEach(q => { if (EXAM_STATE.answers[`r_p3_${q.qNum}`]) done++; });
+      r.p4.questions.forEach(q => { if (EXAM_STATE.answers[`r_p4_${q.qNum}`]) done++; });
+      r.p5.questions.forEach(q => { if (EXAM_STATE.answers[`r_p5_${q.qNum}`]) done++; });
+      return {
+        done,
+        total: r.p1.questions.length + r.p2.questions.length + r.p3.questions.length + r.p4.questions.length + r.p5.questions.length
+      };
+    }
+    if (skill === "writing") {
+      const w = ed.writing;
+      let done = 0;
+      w.p1.questions.forEach(q => { if ((EXAM_STATE.answers[`w_p1_${q.qNum}`] || "").trim()) done++; });
+      if ((EXAM_STATE.answers["w_p2"] || "").trim()) done++;
+      if ((EXAM_STATE.answers["w_p3"] || "").trim()) done++;
+      return { done, total: w.p1.questions.length + 2 };
+    }
+    if (skill === "speaking") {
+      const s = ed.speaking;
+      const sr = EXAM_STATE.speakingResponses;
+      let done = 0;
+      s.part1.forEach((_, idx) => { if (sr.p1[idx] && (sr.p1[idx].transcript || "").trim()) done++; });
+      if (sr.p2 && (sr.p2.transcript || "").trim()) done++;
+      s.part3.forEach((_, idx) => { if (sr.p3[idx] && (sr.p3[idx].transcript || "").trim()) done++; });
+      return { done, total: s.part1.length + 1 + s.part3.length };
+    }
+    return { done: 0, total: 0 };
+  }
+
+  function getTotalProgress() {
+    if (!EXAM_STATE.examData) return { done: 0, total: 0 };
+    return EXAM_STATE.examData.skills.reduce((acc, sk) => {
+      const p = getSkillProgress(sk);
+      return { done: acc.done + p.done, total: acc.total + p.total };
+    }, { done: 0, total: 0 });
+  }
+
+  function updateProgressDom() {
+    const tot = getTotalProgress();
+    const progEl = document.getElementById("headerProgressText");
+    if (progEl) progEl.textContent = `${tot.done}/${tot.total} mục`;
+
+    if (EXAM_STATE.examData) {
+      EXAM_STATE.examData.skills.forEach(sk => {
+        const sp = getSkillProgress(sk);
+        const stepEl = document.getElementById(`stepper_prog_${sk}`);
+        if (stepEl) stepEl.textContent = `${sp.done}/${sp.total} đã làm`;
+      });
+    }
+  }
+
+  // ==================== 7. CHẤM ĐIỂM KHÁCH QUAN & NỘP BÀI ====================
+  function normalizeBlankAnswer(str) {
+    return String(str || "")
+      .trim()
+      .toLowerCase()
+      .replace(/[’‘`]/g, "'")
+      .replace(/\s+/g, " ")
+      .replace(/[.!?]+$/, "");
+  }
+
+  function gradeObjectiveParts(ed) {
+    const res = {
+      listening: null,
+      reading: null,
+      writingP1: null,
+      itemsReview: []
+    };
+
+    if (ed.skills.includes("listening")) {
+      const l = ed.listening;
+      let p1Score = 0, p2Score = 0, p3Score = 0;
+      l.part1.forEach(q => {
+        const key = `l_p1_${q.qNum}`;
+        const u = EXAM_STATE.answers[key] || "";
+        const ok = u === q.answer;
+        if (ok) p1Score++;
+        res.itemsReview.push({ skill: "listening", part: "Part 1", key, q, userAns: u, isCorrect: ok, qType: "mcq_pic" });
+      });
+      l.part2.forEach(q => {
+        const key = `l_p2_${q.qNum}`;
+        const u = EXAM_STATE.answers[key] || "";
+        const ok = u === q.answer;
+        if (ok) p2Score++;
+        res.itemsReview.push({ skill: "listening", part: "Part 2", key, q, userAns: u, isCorrect: ok, qType: "mcq" });
+      });
+      l.part3.blanks.forEach(b => {
+        const key = `l_p3_${b.qNum}`;
+        const u = EXAM_STATE.answers[key] || "";
+        const normU = normalizeBlankAnswer(u);
+        const valid = [b.answer, ...(b.altAnswers || [])].map(normalizeBlankAnswer);
+        const ok = Boolean(normU) && valid.includes(normU);
+        if (ok) p3Score++;
+        res.itemsReview.push({ skill: "listening", part: "Part 3", key, q: b, userAns: u, isCorrect: ok, qType: "blank" });
+      });
+      res.listening = {
+        p1: p1Score,
+        p2: p2Score,
+        p3: p3Score,
+        total: p1Score + p2Score + p3Score,
+        max: 25
+      };
+    }
+
+    if (ed.skills.includes("reading")) {
+      const r = ed.reading;
+      let p1 = 0, p2 = 0, p3 = 0, p4 = 0, p5 = 0;
+      r.p1.questions.forEach(q => {
+        const key = `r_p1_${q.qNum}`;
+        const u = EXAM_STATE.answers[key] || "";
+        const ok = u === q.answer;
+        if (ok) p1++;
+        res.itemsReview.push({ skill: "reading", part: "Part 1 · Biển báo", key, q, userAns: u, isCorrect: ok, qType: "mcq" });
+      });
+      r.p2.questions.forEach(q => {
+        const key = `r_p2_${q.qNum}`;
+        const u = EXAM_STATE.answers[key] || "";
+        const ok = u === q.answer;
+        if (ok) p2++;
+        res.itemsReview.push({ skill: "reading", part: "Part 2 · Ghép người", key, q, userAns: u, isCorrect: ok, qType: "match" });
+      });
+      r.p3.questions.forEach(q => {
+        const key = `r_p3_${q.qNum}`;
+        const u = EXAM_STATE.answers[key] || "";
+        const ok = u === q.answer;
+        if (ok) p3 += 0.5; // Part 3: 10 câu = 5 điểm (0.5đ/câu)
+        res.itemsReview.push({ skill: "reading", part: "Part 3 · Đúng/Sai", key, q, userAns: u, isCorrect: ok, qType: "tf" });
+      });
+      r.p4.questions.forEach(q => {
+        const key = `r_p4_${q.qNum}`;
+        const u = EXAM_STATE.answers[key] || "";
+        const ok = u === q.answer;
+        if (ok) p4++;
+        res.itemsReview.push({ skill: "reading", part: "Part 4 · Đọc hiểu", key, q, userAns: u, isCorrect: ok, qType: "mcq" });
+      });
+      r.p5.questions.forEach(q => {
+        const key = `r_p5_${q.qNum}`;
+        const u = EXAM_STATE.answers[key] || "";
+        const ok = u === q.answer;
+        if (ok) p5++;
+        res.itemsReview.push({ skill: "reading", part: "Part 5 · Điền từ", key, q, userAns: u, isCorrect: ok, qType: "cloze", passage: r.p5.passage });
+      });
+      res.reading = {
+        p1,
+        p2,
+        p3,
+        p4,
+        p5,
+        total: p1 + p2 + p3 + p4 + p5,
+        max: 30
+      };
+    }
+
+    if (ed.skills.includes("writing")) {
+      const w1 = ed.writing.p1;
+      let p1Score = 0;
+      w1.questions.forEach(q => {
+        const key = `w_p1_${q.qNum}`;
+        const u = EXAM_STATE.answers[key] || "";
+        const normU = normalizeBlankAnswer(u);
+        const valid = [q.answer, ...(q.altAnswers || [])].map(normalizeBlankAnswer);
+        const ok = Boolean(normU) && valid.includes(normU);
+        if (ok) p1Score++;
+        res.itemsReview.push({ skill: "writing", part: "Writing Part 1", key, q, userAns: u, isCorrect: ok, qType: "rewrite" });
+      });
+      res.writingP1 = { total: p1Score, max: 5 };
+    }
+
+    return res;
+  }
+
+  async function stopActiveRecorderIfAny() {
+    if (EXAM_STATE.activeRecorder && EXAM_STATE.activeRecKey) {
+      const recKey = EXAM_STATE.activeRecKey;
+      const payload = await EXAM_STATE.activeRecorder.stop();
+      saveSpeakingPayload(recKey, payload);
+      EXAM_STATE.activeRecorder = null;
+      EXAM_STATE.activeRecKey = null;
+    }
+  }
+
+  async function submitExam(autoTriggered = false) {
+    if (EXAM_STATE.phase !== "active") return;
+    if (!autoTriggered) {
+      const prog = getTotalProgress();
+      if (prog.done < prog.total) {
+        const ok = confirm(`Bạn mới hoàn thành ${prog.done}/${prog.total} mục. Bạn có chắc muốn nộp bài ngay không?`);
+        if (!ok) return;
+      }
+    }
+
+    stopExamSpeech();
+    stopTimers();
+    await stopActiveRecorderIfAny();
+
+    EXAM_STATE.phase = "grading";
+    EXAM_STATE.isPaused = false;
+    renderHeaderControls();
+    renderExam();
+
+    const ed = EXAM_STATE.examData;
+    const obj = gradeObjectiveParts(ed);
+
+    let w2Res = null;
+    let w3Res = null;
+    let speakRes = null;
+
+    if (ed.skills.includes("writing")) {
+      w2Res = await B1Grader.gradeWritingPart2(EXAM_STATE.answers["w_p2"] || "", ed.writing.p2, EXAM_STATE.accent);
+      w3Res = await B1Grader.gradeWritingPart3(EXAM_STATE.answers["w_p3"] || "", ed.writing.p3, EXAM_STATE.accent);
+    }
+
+    if (ed.skills.includes("speaking")) {
+      speakRes = await B1Grader.gradeSpeakingTest(
+        EXAM_STATE.speakingResponses,
+        ed.speaking,
+        ed.matchingWritingP3ForSpeaking,
+        EXAM_STATE.accent
+      );
+    }
+
+    const totalScore =
+      (obj.listening ? obj.listening.total : 0) +
+      (obj.reading ? obj.reading.total : 0) +
+      (obj.writingP1 ? obj.writingP1.total : 0) +
+      (w2Res ? w2Res.score : 0) +
+      (w3Res ? w3Res.score : 0) +
+      (speakRes ? speakRes.score : 0);
+
+    const maxScore = ed.maxScore;
+    const pct = maxScore > 0 ? Math.round((totalScore / maxScore) * 100) : 0;
+    const scale10 = maxScore > 0 ? Math.round((totalScore / maxScore) * 100) / 10 : 0;
+
+    EXAM_STATE.gradeResult = {
+      autoTriggered,
+      totalScore: Math.round(totalScore * 100) / 100,
+      maxScore,
+      pct,
+      scale10,
+      passed: pct >= 50,
+      objective: obj,
+      writingP2: w2Res,
+      writingP3: w3Res,
+      speaking: speakRes
+    };
+
+    saveHistoryEntry({
+      ts: Date.now(),
+      examKey: ed.examKey,
+      title: ed.title,
+      mode: ed.mode,
+      modeLabel: MODE_CONFIG[ed.mode].label,
+      score: EXAM_STATE.gradeResult.totalScore,
+      maxScore,
+      pct,
+      scale10,
+      durationSec: EXAM_STATE.totalElapsedSec
+    });
+
+    EXAM_STATE.phase = "review";
+    renderHeaderControls();
+    renderExam();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  global.submitExam = submitExam;
+
+  // ==================== 8. BẮT ĐẦU / THOÁT BÀI THI ====================
+  global.selectSetupExam = function (key) {
+    EXAM_STATE.selectedExamKey = key;
+    renderExam();
+  };
+
+  global.selectSetupMode = function (mode) {
+    EXAM_STATE.selectedMode = mode;
+    renderExam();
+  };
+
+  global.setTimeMode = function (tm) {
+    EXAM_STATE.timeMode = tm;
+    renderExam();
+  };
+
+  global.toggleListen2x = function (checked) {
+    EXAM_STATE.limitListening2x = Boolean(checked);
+  };
+
+  global.setCustomReadP1 = function (val) {
+    EXAM_STATE.customReadP1Idx = val === "" ? null : parseInt(val, 10);
+  };
+
+  global.setCustomReadP2 = function (val) {
+    EXAM_STATE.customReadP2Idx = val === "" ? null : parseInt(val, 10);
+  };
+
+  global.saveGeminiApiKeyFromUI = function () {
+    const inp = document.getElementById("geminiKeyInput");
+    if (!inp) return;
+    B1Grader.setGeminiKey(inp.value);
+    const msg = document.getElementById("geminiKeyMsg");
+    if (msg) msg.textContent = inp.value.trim() ? "✅ Đã lưu API Key vào trình duyệt." : "Đã xóa API Key.";
+  };
+
+  global.startExam = function () {
+    stopExamSpeech();
+    stopTimers();
+
+    const ed = assembleExam(EXAM_STATE.selectedExamKey, EXAM_STATE.selectedMode, {
+      customReadP1Idx: EXAM_STATE.customReadP1Idx,
+      customReadP2Idx: EXAM_STATE.customReadP2Idx
+    });
+
+    const mult = TIME_MULTIPLIER[EXAM_STATE.timeMode].mult;
+    const totalSec = mult > 0 ? Math.round(ed.baseMinutes * 60 * mult) : 0;
+
+    EXAM_STATE.examData = ed;
+    EXAM_STATE.phase = "active";
+    EXAM_STATE.activeSkill = ed.skills[0];
+    EXAM_STATE.answers = {};
+    EXAM_STATE.flagged = {};
+    EXAM_STATE.playCounts = {};
+    EXAM_STATE.speakingResponses = {
+      p1: ed.speaking.part1.map(() => ({ transcript: "", durationSec: 0, confidences: [], usedMic: false })),
+      p2: { transcript: "", durationSec: 0, confidences: [], usedMic: false },
+      p3: ed.speaking.part3.map(() => ({ transcript: "", durationSec: 0, confidences: [], usedMic: false }))
+    };
+    EXAM_STATE.audioUrls = {};
+    EXAM_STATE.isPaused = false;
+    EXAM_STATE.remainingSec = totalSec;
+    EXAM_STATE.totalLimitSec = totalSec;
+    EXAM_STATE.totalElapsedSec = 0;
+    EXAM_STATE.skillElapsedSec = { listening: 0, reading: 0, writing: 0, speaking: 0 };
+    EXAM_STATE.prepSecondsLeft = 0;
+    EXAM_STATE.gradeResult = null;
+    EXAM_STATE.reviewFilter = "all";
+    EXAM_STATE.aiFeedbacks = {};
+
+    startTimerLoop();
+    renderHeaderControls();
+    renderExam();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  global.backToExamSetup = function () {
+    if (EXAM_STATE.phase === "active") {
+      if (!confirm("Bạn đang làm bài thi, quay về sẽ mất bài đang làm. Tiếp tục?")) return;
+    }
+    stopExamSpeech();
+    stopTimers();
+    EXAM_STATE.phase = "setup";
+    renderHeaderControls();
+    renderExam();
+  };
+
+  global.switchExamSkill = function (skill) {
+    stopExamSpeech();
+    EXAM_STATE.activeSkill = skill;
+    renderExam();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  // ==================== 9. TƯƠNG TÁC TRẢ LỜI TRONG KHI THI ====================
+  global.pickExamOption = function (key, val) {
+    if (EXAM_STATE.phase !== "active") return;
+    EXAM_STATE.answers[key] = val;
+    renderExam();
+    updateProgressDom();
+  };
+
+  global.inputExamBlank = function (key, val) {
+    if (EXAM_STATE.phase !== "active") return;
+    EXAM_STATE.answers[key] = val;
+    const navBtn = document.getElementById(`navbtn_${key}`);
+    if (navBtn) navBtn.classList.toggle("done", Boolean(val.trim()));
+    updateProgressDom();
+  };
+
+  global.inputExamDraft = function (key, val, counterId, minWords, maxWords) {
+    if (EXAM_STATE.phase !== "active") return;
+    EXAM_STATE.answers[key] = val;
+    const wc = B1Grader.countWords(val);
+    const el = document.getElementById(counterId);
+    if (el) {
+      el.innerHTML = `<span>Số từ: <b>${wc}</b> (Mục tiêu: ${minWords}–${maxWords} từ)</span>` +
+        `<span style="color:${wc >= minWords ? "#15803d" : "#b45309"};">${wc >= minWords ? "✅ Đủ số từ tối thiểu" : `Còn thiếu ${minWords - wc} từ`}</span>`;
+    }
+    updateProgressDom();
+  };
+
+  global.toggleFlagQuestion = function (key) {
+    if (EXAM_STATE.phase !== "active") return;
+    EXAM_STATE.flagged[key] = !EXAM_STATE.flagged[key];
+    renderExam();
+  };
+
+  global.scrollToExamQuestion = function (key) {
+    const el = document.getElementById(`qbox_${key}`);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+
+  global.playListeningWithLimit = function (playKey, encodedText) {
+    const isActive = EXAM_STATE.phase === "active";
+    if (isActive && EXAM_STATE.limitListening2x) {
+      const used = EXAM_STATE.playCounts[playKey] || 0;
+      if (used >= 2) {
+        alert("Bạn đã nghe hết 2 lượt cho phần này theo quy định phòng thi.");
+        return;
+      }
+      EXAM_STATE.playCounts[playKey] = used + 1;
+      const badge = document.getElementById(`playcount_${playKey}`);
+      const btn = document.getElementById(`playbtn_${playKey}`);
+      if (badge) badge.textContent = `Đã nghe ${used + 1}/2`;
+      if (btn && used + 1 >= 2) btn.disabled = true;
+    }
+    speakExamText(decodeURIComponent(encodedText));
+  };
+
+  global.playSpeakingPrompt = function (encodedText) {
+    speakExamText(decodeURIComponent(encodedText));
+  };
+
+  // ==================== 10. GHI ÂM SPEAKING TRONG PHÒNG THI ====================
+  function parseSpeakKey(recKey) {
+    if (recKey === "p2") return { part: "p2", idx: 0 };
+    const m = /^(p1|p3)_(\d+)$/.exec(recKey);
+    return m ? { part: m[1], idx: parseInt(m[2], 10) } : null;
+  }
+
+  function getSpeakingEntry(recKey) {
+    const p = parseSpeakKey(recKey);
+    if (!p) return null;
+    if (p.part === "p2") return EXAM_STATE.speakingResponses.p2;
+    return EXAM_STATE.speakingResponses[p.part][p.idx];
+  }
+
+  function saveSpeakingPayload(recKey, payload) {
+    const entry = getSpeakingEntry(recKey);
+    if (!entry) return;
+    entry.transcript = payload.transcript || entry.transcript;
+    entry.durationSec = (entry.durationSec || 0) + (payload.durationSec || 0);
+    entry.confidences = [...(entry.confidences || []), ...(payload.confidences || [])];
+    entry.usedMic = true;
+    if (payload.audioUrl) {
+      EXAM_STATE.audioUrls[recKey] = payload.audioUrl;
+    }
+  }
+
+  global.toggleSpeakingRecord = async function (recKey) {
+    if (EXAM_STATE.phase !== "active") return;
+
+    if (EXAM_STATE.activeRecorder && EXAM_STATE.activeRecKey === recKey) {
+      const payload = await EXAM_STATE.activeRecorder.stop();
+      saveSpeakingPayload(recKey, payload);
+      EXAM_STATE.activeRecorder = null;
+      EXAM_STATE.activeRecKey = null;
+      EXAM_STATE.recLiveStatus = "";
+      EXAM_STATE.recInterimText = "";
+      renderExam();
+      updateProgressDom();
+      return;
+    }
+
+    if (EXAM_STATE.activeRecorder) {
+      await stopActiveRecorderIfAny();
+    }
+
+    stopExamSpeech();
+    const entry = getSpeakingEntry(recKey);
+    const existingText = entry ? entry.transcript : "";
+
+    const recorder = new B1Grader.SpeakingRecorder({
+      accent: EXAM_STATE.accent,
+      onInterim: (finalText, interim) => {
+        const ta = document.getElementById(`speak_ta_${recKey}`);
+        if (ta) ta.value = finalText + (interim ? " " + interim : "");
+        const st = document.getElementById(`speak_st_${recKey}`);
+        if (st) st.textContent = interim ? `Đang nghe: "${interim}"` : "Đang nghe...";
+      },
+      onFinal: finalText => {
+        if (entry) entry.transcript = finalText;
+        updateProgressDom();
+      },
+      onStatus: msg => {
+        const st = document.getElementById(`speak_st_${recKey}`);
+        if (st) st.textContent = msg;
+      },
+      onError: errMsg => {
+        const st = document.getElementById(`speak_st_${recKey}`);
+        if (st) st.textContent = "⚠️ " + errMsg;
+      }
+    });
+
+    EXAM_STATE.activeRecorder = recorder;
+    EXAM_STATE.activeRecKey = recKey;
+    renderExam();
+    await recorder.start(existingText);
+  };
+
+  global.inputSpeakingTranscript = function (recKey, val) {
+    const entry = getSpeakingEntry(recKey);
+    if (!entry) return;
+    entry.transcript = val;
+    const wcEl = document.getElementById(`speak_wc_${recKey}`);
+    if (wcEl) wcEl.textContent = `${B1Grader.countWords(val)} từ`;
+    updateProgressDom();
+  };
+
+  global.startSpeakingPrepTimer = function () {
+    if (EXAM_STATE.prepTimerInterval) {
+      clearInterval(EXAM_STATE.prepTimerInterval);
+      EXAM_STATE.prepTimerInterval = null;
+      EXAM_STATE.prepSecondsLeft = 0;
+      renderExam();
+      return;
+    }
+    EXAM_STATE.prepSecondsLeft = 60;
+    EXAM_STATE.prepTimerInterval = setInterval(() => {
+      EXAM_STATE.prepSecondsLeft--;
+      const el = document.getElementById("prepCountdownText");
+      if (el) el.textContent = EXAM_STATE.prepSecondsLeft > 0 ? `Còn ${EXAM_STATE.prepSecondsLeft} giây chuẩn bị...` : "⏰ Hết 1 phút chuẩn bị! Hãy bấm Ghi âm để nói.";
+      if (EXAM_STATE.prepSecondsLeft <= 0) {
+        clearInterval(EXAM_STATE.prepTimerInterval);
+        EXAM_STATE.prepTimerInterval = null;
+      }
+    }, 1000);
+    renderExam();
+  };
+
+  // ==================== 11. RENDER HEADER CONTROLS ====================
+  function renderHeaderControls() {
+    const box = document.getElementById("examHeaderStatus");
+    if (!box) return;
+
+    if (EXAM_STATE.phase === "setup") {
+      box.innerHTML = `<span class="exam-badge">10 Bộ Đề Chuẩn B1 · Chấm Nói & Viết</span>`;
+      return;
+    }
+
+    if (EXAM_STATE.phase === "active") {
+      const prog = getTotalProgress();
+      const icon = EXAM_STATE.timeMode === "unlimited" ? "⏱" : "⏳";
+      box.innerHTML = `
+        <span id="timerPill" class="timer-pill">${icon} <span id="timerDisplay">${EXAM_STATE.timeMode === "unlimited" ? formatTime(EXAM_STATE.totalElapsedSec) : formatTime(EXAM_STATE.remainingSec)}</span></span>
+        <span id="headerProgressText" class="exam-badge">${prog.done}/${prog.total} mục</span>
+        <button class="action-btn outline" style="padding:5px 10px; font-size:0.82rem;" onclick="togglePauseExam()">${EXAM_STATE.isPaused ? "▶ Tiếp tục" : "⏸ Tạm dừng"}</button>
+        <button class="action-btn" style="padding:5px 12px; font-size:0.82rem; background:#dc2626;" onclick="submitExam(false)">Nộp bài</button>
+      `;
+      updateTimerDom();
+      return;
+    }
+
+    if (EXAM_STATE.phase === "grading") {
+      box.innerHTML = `<span class="exam-badge amber">⏳ Đang chấm điểm Viết & Nói...</span>`;
+      return;
+    }
+
+    if (EXAM_STATE.phase === "review" && EXAM_STATE.gradeResult) {
+      box.innerHTML = `
+        <span class="exam-badge green">🏆 ${EXAM_STATE.gradeResult.totalScore} / ${EXAM_STATE.gradeResult.maxScore} điểm (${EXAM_STATE.gradeResult.scale10}/10)</span>
+        <button class="action-btn outline" style="padding:5px 12px; font-size:0.82rem;" onclick="backToExamSetup()">Đổi đề / Thi lại</button>
+      `;
+    }
+  }
+
+  // ==================== 12. RENDER MÀN HÌNH CHỌN ĐỀ (SETUP) ====================
+  function renderSetupView() {
+    const bestMap = getBestScoreMap();
+    const history = loadHistory();
+    const savedKey = B1Grader.getGeminiKey();
+
+    const examCards = LISTENING_TESTS.map((lt, idx) => {
+      const key = `de${idx + 1}`;
+      const selected = EXAM_STATE.selectedExamKey === key ? "selected" : "";
+      const best = bestMap[`${key}_${EXAM_STATE.selectedMode}`];
+      const topic = SPEAKING_TESTS[idx] ? SPEAKING_TESTS[idx].title.replace(/^ĐỀ NÓI \d+:\s*/i, "") : lt.subtitle;
+      return `
+        <button class="exam-card ${selected}" onclick="selectSetupExam('${key}')">
+          <div class="exam-card-top">
+            <span class="exam-card-title">Đề ${idx + 1 < 10 ? "0" + (idx + 1) : idx + 1}</span>
+            ${best ? `<span class="exam-best-badge">Cao nhất: ${best.scale10}/10</span>` : ""}
+          </div>
+          <div class="exam-card-sub">
+            <div>🎧 ${lt.part3.title.replace(/^PHẦN 3.*?:\s*/i, "")}</div>
+            <div>🗣️ ${B1Grader.escapeHtml(topic)}</div>
+          </div>
+        </button>
+      `;
+    }).join("") + `
+      <button class="exam-card ${EXAM_STATE.selectedExamKey === "random" ? "selected" : ""}" onclick="selectSetupExam('random')">
+        <div class="exam-card-top">
+          <span class="exam-card-title">🎲 Đề Trộn Ngẫu Nhiên</span>
+          <span class="exam-badge purple">Mix</span>
+        </div>
+        <div class="exam-card-sub">Bốc ngẫu nhiên từng phần từ kho 10 đề để luyện phản xạ như đi thi thật.</div>
+      </button>
+    `;
+
+    const modeCards = Object.values(MODE_CONFIG).map(m => `
+      <button class="mode-card ${EXAM_STATE.selectedMode === m.id ? "selected" : ""}" onclick="selectSetupMode('${m.id}')">
+        <b>${m.label}</b>
+        <span>${m.desc}</span>
+      </button>
+    `).join("");
+
+    const timeCards = Object.values(TIME_MULTIPLIER).map(tm => `
+      <button class="sub-pill ${EXAM_STATE.timeMode === tm.id ? "active" : ""}" onclick="setTimeMode('${tm.id}')">${tm.label}</button>
+    `).join("");
+
+    const curMode = MODE_CONFIG[EXAM_STATE.selectedMode];
+    const mult = TIME_MULTIPLIER[EXAM_STATE.timeMode].mult;
+    const estMinutes = mult > 0 ? Math.round(curMode.minutes * mult) : null;
+
+    const historyHtml = history.length
+      ? `
+        <div style="overflow-x:auto;">
+          <table class="history-table">
+            <thead>
+              <tr><th>Đề thi</th><th>Chế độ</th><th>Điểm</th><th>Thang 10</th><th>Thời gian</th><th>Ngày làm</th></tr>
+            </thead>
+            <tbody>
+              ${history.slice(0, 10).map(h => `
+                <tr>
+                  <td><b>${B1Grader.escapeHtml(h.title)}</b></td>
+                  <td>${B1Grader.escapeHtml(h.modeLabel)}</td>
+                  <td><b>${h.score}/${h.maxScore}</b> (${h.pct}%)</td>
+                  <td><b>${h.scale10}/10</b></td>
+                  <td>${formatTime(h.durationSec)}</td>
+                  <td>${new Date(h.ts).toLocaleString("vi-VN")}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+        <button class="action-btn outline" style="margin-top:10px;" onclick="clearExamHistory()">🗑 Xóa lịch sử</button>
+      `
+      : `<p style="color:#64748b; font-size:0.9rem;">Chưa có bài thi thử nào được lưu trên thiết bị này.</p>`;
+
+    return `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">1. Chọn bộ đề thi thử (10 đề chuẩn B1 + Đề ngẫu nhiên)</h2>
+            <p style="font-size:0.88rem; color:#475569; margin-top:4px;">Khi thi sẽ <b>ẩn toàn bộ đáp án, bản dịch và gợi ý tiếng Việt</b> để đánh giá đúng thực lực.</p>
+          </div>
+          <span class="exam-badge green">LanguageTool + Web Speech API</span>
+        </div>
+        <div class="exam-grid">${examCards}</div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">2. Chọn kỹ năng & Quy định thời gian</h2>
+        </div>
+        <div class="mode-grid">${modeCards}</div>
+
+        <div style="margin-top:14px;">
+          <div style="font-weight:700; font-size:0.9rem; margin-bottom:8px;">⏱ Chế độ đếm thời gian:</div>
+          <div style="display:flex; flex-wrap:wrap; gap:8px;">${timeCards}</div>
+        </div>
+
+        <div class="rule-toggles">
+          <label class="rule-toggle-item">
+            <input type="checkbox" ${EXAM_STATE.limitListening2x ? "checked" : ""} onchange="toggleListen2x(this.checked)" />
+            <div>
+              <b>Giới hạn nghe tối đa 2 lần/câu</b>
+              <div style="font-size:0.8rem; color:#64748b;">Mô phỏng đúng quy định phòng thi B1.</div>
+            </div>
+          </label>
+          <div class="rule-toggle-item" style="flex-direction:column; gap:6px;">
+            <b>Tùy chỉnh Đọc Part 1 & Part 2 (tùy chọn)</b>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; width:100%;">
+              <select aria-label="Chọn Đọc Part 1" onchange="setCustomReadP1(this.value)" style="padding:4px 8px; border:1px solid #cbd5e1; border-radius:6px;">
+                <option value="">P1 tự động theo đề (1–6)</option>
+                ${READING_PART1_TESTS.map((t, i) => `<option value="${i}" ${EXAM_STATE.customReadP1Idx === i ? "selected" : ""}>Part 1 - Đề 0${i + 1}</option>`).join("")}
+              </select>
+              <select aria-label="Chọn Đọc Part 2" onchange="setCustomReadP2(this.value)" style="padding:4px 8px; border:1px solid #cbd5e1; border-radius:6px;">
+                <option value="">P2 tự động theo đề (1–5)</option>
+                ${READING_PART2_TESTS.map((t, i) => `<option value="${i}" ${EXAM_STATE.customReadP2Idx === i ? "selected" : ""}>Part 2 - Đề 0${i + 1}</option>`).join("")}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="setup-start-row">
+          <div style="font-size:0.92rem; color:#334155;">
+            Đã chọn: <b>${EXAM_STATE.selectedExamKey === "random" ? "Đề Trộn Ngẫu Nhiên" : EXAM_STATE.selectedExamKey.toUpperCase()}</b> ·
+            <b>${curMode.label}</b> ·
+            ${estMinutes ? `Thời gian: <b>${estMinutes} phút</b>` : "<b>Không giới hạn giờ</b>"} ·
+            Tổng điểm: <b>${curMode.maxScore} điểm</b>
+          </div>
+          <button class="start-exam-btn" onclick="startExam()">▶ Bắt đầu làm bài thi</button>
+        </div>
+      </div>
+
+      <details class="card">
+        <summary>🤖 Cài đặt chấm Nói & Viết nâng cao (LanguageTool miễn phí mặc định + Tùy chọn Gemini AI)</summary>
+        <div style="margin-top:10px; font-size:0.9rem; color:#334155; line-height:1.6;">
+          <p>• Mặc định hệ thống tự chấm Viết &amp; Nói bằng bộ tiêu chí B1 kết hợp <b>LanguageTool</b> (<a href="https://github.com/languagetool-org/languagetool" target="_blank" rel="noopener">github.com/languagetool-org/languagetool</a>) và <b>Web Speech API</b>, hoàn toàn miễn phí không cần đăng nhập.</p>
+          <p>• Ngoài ra bạn có thể dán <b>Gemini API Key</b> cá nhân (lưu cục bộ trên trình duyệt) để nhận thêm nhận xét chi tiết từng câu bằng AI sau khi nộp bài:</p>
+          <div class="gemini-key-bar">
+            <input id="geminiKeyInput" type="password" placeholder="Dán Gemini API Key (tùy chọn)..." value="${B1Grader.escapeHtml(savedKey)}" />
+            <button class="action-btn outline" onclick="saveGeminiApiKeyFromUI()">Lưu Key</button>
+            <span id="geminiKeyMsg" style="font-size:0.84rem; color:#047857;"></span>
+          </div>
+        </div>
+      </details>
+
+      <details class="card">
+        <summary>📊 Lịch sử thi thử gần đây (${history.length} lượt)</summary>
+        <div style="margin-top:10px;">${historyHtml}</div>
+      </details>
+    `;
+  }
+
+  // ==================== 13. RENDER PHÒNG THI ĐANG LÀM BÀI ====================
+  function renderSkillStepper() {
+    const ed = EXAM_STATE.examData;
+    return `
+      <div class="exam-stepper">
+        ${ed.skills.map(sk => {
+          const p = getSkillProgress(sk);
+          return `
+            <button class="stepper-btn ${EXAM_STATE.activeSkill === sk ? "active" : ""}" onclick="switchExamSkill('${sk}')">
+              <b>${SKILL_LABEL[sk]}</b>
+              <small id="stepper_prog_${sk}">${p.done}/${p.total} đã làm</small>
+            </button>
+          `;
+        }).join("")}
+      </div>
+    `;
+  }
+
+  function renderQuestionNav(items) {
+    return `
+      <div class="q-nav-panel">
+        <div class="q-nav-head">
+          <b>Danh sách câu hỏi (${items.length} câu)</b>
+          <span style="color:#64748b;">Đen: đã làm · Viền vàng: đánh dấu xem lại</span>
+        </div>
+        <div class="q-nav-grid">
+          ${items.map(it => {
+            const done = Boolean((EXAM_STATE.answers[it.key] || "").trim());
+            const flagged = Boolean(EXAM_STATE.flagged[it.key]);
+            return `<button id="navbtn_${it.key}" class="q-nav-btn ${done ? "done" : ""} ${flagged ? "flagged" : ""}" onclick="scrollToExamQuestion('${it.key}')">${it.label}</button>`;
+          }).join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderExamMCQBox(key, q, opts, audioSource, isPictureCols = false) {
+    const uAns = EXAM_STATE.answers[key] || "";
+    const flagged = Boolean(EXAM_STATE.flagged[key]);
+    const playCount = EXAM_STATE.playCounts[key] || 0;
+    const lockedAudio = EXAM_STATE.limitListening2x && playCount >= 2;
+    const encodedAudio = encodeURIComponent(audioSource || "").replace(/'/g, "%27");
+
+    const optsHtml = opts.map(o => `
+      <button class="opt-btn ${uAns === o.key ? "exam-selected" : ""}" onclick="pickExamOption('${key}', '${o.key}')">
+        <span>${B1Grader.escapeHtml(o.text)}</span>
+      </button>
+    `).join("");
+
+    return `
+      <div id="qbox_${key}" class="question-box">
+        <div class="q-header">
+          <div class="q-title-en">${B1Grader.escapeHtml(q.question || `Question ${q.qNum}`)}</div>
+          <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+            ${audioSource ? `
+              <button id="playbtn_${key}" class="tts-btn" ${lockedAudio ? "disabled" : ""} onclick="playListeningWithLimit('${key}', '${encodedAudio}')">▶ Nghe</button>
+              ${EXAM_STATE.limitListening2x ? `<span id="playcount_${key}" class="play-limit-badge">Đã nghe ${playCount}/2</span>` : ""}
+            ` : ""}
+            <button class="flag-btn ${flagged ? "flagged" : ""}" onclick="toggleFlagQuestion('${key}')">${flagged ? "⚑ Đã đánh dấu" : "⚐ Đánh dấu"}</button>
+          </div>
+        </div>
+
+        ${q.image ? `<div class="q-image-wrap"><img src="${q.image}" alt="Question ${q.qNum}" loading="lazy" /></div>` : ""}
+
+        ${q.signText ? `
+          <div class="transcript-box" style="margin-bottom:10px; background:#f8fafc;">
+            <div class="transcript-en"><b>📌 Nội dung biển báo / tin nhắn:</b>\n${B1Grader.escapeHtml(q.signText)}</div>
+          </div>
+        ` : ""}
+
+        <div class="options-grid ${isPictureCols ? "cols-3" : ""}">${optsHtml}</div>
+      </div>
+    `;
+  }
+
+  function renderActiveListening() {
+    const l = EXAM_STATE.examData.listening;
+    const navItems = [
+      ...l.part1.map(q => ({ key: `l_p1_${q.qNum}`, label: String(q.qNum) })),
+      ...l.part2.map(q => ({ key: `l_p2_${q.qNum}`, label: String(q.qNum) })),
+      ...l.part3.blanks.map(b => ({ key: `l_p3_${b.qNum}`, label: String(b.qNum) }))
+    ];
+
+    const p1Html = l.part1.map(q =>
+      renderExamMCQBox(`l_p1_${q.qNum}`, q, q.options.map(cleanPictureOption), q.transcript || "", true)
+    ).join("");
+
+    const p2Html = l.part2.map(q =>
+      renderExamMCQBox(`l_p2_${q.qNum}`, q, q.options.map(cleanMCQOption), q.transcript || "", false)
+    ).join("");
+
+    const p3 = l.part3;
+    const p3Key = "l_p3_full";
+    const p3Count = EXAM_STATE.playCounts[p3Key] || 0;
+    const p3Locked = EXAM_STATE.limitListening2x && p3Count >= 2;
+    const p3AudioText = buildListeningP3AudioText(p3);
+    const encodedP3 = encodeURIComponent(p3AudioText).replace(/'/g, "%27");
+
+    const blanksHtml = p3.blanks.map(b => {
+      const k = `l_p3_${b.qNum}`;
+      const val = EXAM_STATE.answers[k] || "";
+      const flagged = Boolean(EXAM_STATE.flagged[k]);
+      return `
+        <div id="qbox_${k}" class="blank-row" style="grid-template-columns: 75px 1fr 220px auto;">
+          <div><span class="exam-badge">Câu ${b.qNum}</span></div>
+          <div style="font-size:0.9rem; color:#334155;">${B1Grader.escapeHtml(b.context.replace(/\[.*?\]/, "[ ... ]"))}</div>
+          <div>
+            <input type="text" class="blank-input" placeholder="Nhập từ (${b.qNum})..."
+              value="${B1Grader.escapeHtml(val)}"
+              oninput="inputExamBlank('${k}', this.value)" />
+          </div>
+          <div>
+            <button class="flag-btn ${flagged ? "flagged" : ""}" onclick="toggleFlagQuestion('${k}')">${flagged ? "⚑" : "⚐"}</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    return `
+      ${renderQuestionNav(navItems)}
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">PHẦN 1 (Câu 1–7): Nghe & Chọn tranh A, B, C (7 điểm)</h3>
+        </div>
+        ${p1Html}
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">PHẦN 2 (Câu 8–13): Nghe hội thoại & Chọn A, B, C (6 điểm)</h3>
+        </div>
+        ${p2Html}
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">${B1Grader.escapeHtml(p3.title)} (12 điểm)</h3>
+            <p style="font-size:0.88rem; color:#475569;">${B1Grader.escapeHtml(p3.instruction)}</p>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <button id="playbtn_${p3Key}" class="tts-btn" ${p3Locked ? "disabled" : ""} onclick="playListeningWithLimit('${p3Key}', '${encodedP3}')">▶ Nghe bài nói</button>
+            ${EXAM_STATE.limitListening2x ? `<span id="playcount_${p3Key}" class="play-limit-badge">Đã nghe ${p3Count}/2</span>` : ""}
+          </div>
+        </div>
+        <div class="passage-col" style="margin-bottom:14px;">${B1Grader.escapeHtml(p3.textWithBlanks)}</div>
+        <div>${blanksHtml}</div>
+      </div>
+    `;
+  }
+
+  function renderActiveReading() {
+    const r = EXAM_STATE.examData.reading;
+    const navItems = [
+      ...r.p1.questions.map(q => ({ key: `r_p1_${q.qNum}`, label: `1.${q.qNum}` })),
+      ...r.p2.questions.map(q => ({ key: `r_p2_${q.qNum}`, label: `2.${q.qNum}` })),
+      ...r.p3.questions.map(q => ({ key: `r_p3_${q.qNum}`, label: `3.${q.qNum}` })),
+      ...r.p4.questions.map(q => ({ key: `r_p4_${q.qNum}`, label: `4.${q.qNum}` })),
+      ...r.p5.questions.map(q => ({ key: `r_p5_${q.qNum}`, label: `5.${q.qNum}` }))
+    ];
+
+    const p1Html = r.p1.questions.map(q =>
+      renderExamMCQBox(`r_p1_${q.qNum}`, q, q.options.map(cleanMCQOption), "", false)
+    ).join("");
+
+    const p2Passages = r.p2.passages.map(p => `
+      <div class="question-box" style="border-left:4px solid #2563eb;">
+        <b style="color:#1e3a8a;">${B1Grader.escapeHtml(p.title)}</b>
+        <div style="margin-top:6px; font-size:0.93rem;">${B1Grader.escapeHtml(p.text)}</div>
+      </div>
+    `).join("");
+
+    const p2Questions = r.p2.questions.map(q => {
+      const key = `r_p2_${q.qNum}`;
+      const uAns = EXAM_STATE.answers[key] || "";
+      const flagged = Boolean(EXAM_STATE.flagged[key]);
+      const btns = ["A", "B", "C", "D", "E"].map(letter => `
+        <button class="opt-btn ${uAns === letter ? "exam-selected" : ""}" style="justify-content:center;" onclick="pickExamOption('${key}', '${letter}')">Đoạn ${letter}</button>
+      `).join("");
+      return `
+        <div id="qbox_${key}" class="question-box">
+          <div class="q-header">
+            <div class="q-title-en">${B1Grader.escapeHtml(q.text)}</div>
+            <button class="flag-btn ${flagged ? "flagged" : ""}" onclick="toggleFlagQuestion('${key}')">${flagged ? "⚑ Đã đánh dấu" : "⚐ Đánh dấu"}</button>
+          </div>
+          <div class="options-grid cols-5">${btns}</div>
+        </div>
+      `;
+    }).join("");
+
+    const p3Questions = r.p3.questions.map(q => {
+      const key = `r_p3_${q.qNum}`;
+      const uAns = EXAM_STATE.answers[key] || "";
+      const flagged = Boolean(EXAM_STATE.flagged[key]);
+      return `
+        <div id="qbox_${key}" class="question-box">
+          <div class="q-header">
+            <div class="q-title-en">${B1Grader.escapeHtml(q.text)}</div>
+            <button class="flag-btn ${flagged ? "flagged" : ""}" onclick="toggleFlagQuestion('${key}')">${flagged ? "⚑ Đã đánh dấu" : "⚐ Đánh dấu"}</button>
+          </div>
+          <div class="options-grid cols-3">
+            <button class="opt-btn ${uAns === "T" ? "exam-selected" : ""}" onclick="pickExamOption('${key}', 'T')">T - TRUE</button>
+            <button class="opt-btn ${uAns === "F" ? "exam-selected" : ""}" onclick="pickExamOption('${key}', 'F')">F - FALSE</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    const p4Questions = r.p4.questions.map(q =>
+      renderExamMCQBox(`r_p4_${q.qNum}`, q, q.options.map(cleanMCQOption), "", false)
+    ).join("");
+
+    const p5Questions = r.p5.questions.map(q =>
+      renderExamMCQBox(
+        `r_p5_${q.qNum}`,
+        { qNum: q.qNum, question: `Chỗ trống (${q.qNum})` },
+        q.options.map(cleanMCQOption),
+        "",
+        true
+      )
+    ).join("");
+
+    return `
+      ${renderQuestionNav(navItems)}
+      <div class="card">
+        <div class="card-header"><h3 class="card-title">PHẦN 1 (5 điểm): Đọc biển báo / tin nhắn — ${B1Grader.escapeHtml(r.p1.title)}</h3></div>
+        ${p1Html}
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h3 class="card-title">PHẦN 2 (5 điểm): Ghép người với đoạn văn — ${B1Grader.escapeHtml(r.p2.title)}</h3></div>
+        ${p2Passages}
+        <h4 style="margin:12px 0 8px;">5 câu hỏi ghép (chọn A–E)</h4>
+        ${p2Questions}
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h3 class="card-title">PHẦN 3 (5 điểm - 0.5đ/câu): Đúng / Sai — ${B1Grader.escapeHtml(r.p3.title)}</h3></div>
+        <div class="passage-col" style="margin-bottom:14px;">${B1Grader.escapeHtml(r.p3.passage)}</div>
+        ${p3Questions}
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h3 class="card-title">PHẦN 4 (5 điểm): Đọc hiểu A, B, C, D — ${B1Grader.escapeHtml(r.p4.title)}</h3></div>
+        <div class="passage-col" style="margin-bottom:14px;">${B1Grader.escapeHtml(r.p4.passage)}</div>
+        ${p4Questions}
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h3 class="card-title">PHẦN 5 (10 điểm): Điền từ vào đoạn văn — ${B1Grader.escapeHtml(r.p5.title)}</h3></div>
+        <div class="passage-col" style="margin-bottom:14px;">${B1Grader.escapeHtml(r.p5.passage)}</div>
+        ${p5Questions}
+      </div>
+    `;
+  }
+
+  function renderActiveWriting() {
+    const w = EXAM_STATE.examData.writing;
+    const w2Val = EXAM_STATE.answers["w_p2"] || "";
+    const w3Val = EXAM_STATE.answers["w_p3"] || "";
+    const wc2 = B1Grader.countWords(w2Val);
+    const wc3 = B1Grader.countWords(w3Val);
+
+    const p1Html = w.p1.questions.map(q => {
+      const k = `w_p1_${q.qNum}`;
+      const val = EXAM_STATE.answers[k] || "";
+      return `
+        <div id="qbox_${k}" class="question-box">
+          <div class="q-title-en">${B1Grader.escapeHtml(q.original)}</div>
+          <div style="margin:8px 0; padding:10px 12px; background:#fff; border:1px solid #cbd5e1; border-radius:8px; font-weight:700; color:#1e3a8a;">
+            👉 ${B1Grader.escapeHtml(q.rewritePrefix)}
+            <input type="text" class="blank-input" style="display:inline-block; width:210px; margin:0 6px; padding:4px 8px;"
+              placeholder="Gõ tối đa 3 từ..."
+              value="${B1Grader.escapeHtml(val)}"
+              oninput="inputExamBlank('${k}', this.value)" />
+            ${B1Grader.escapeHtml(q.rewriteSuffix)}
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    return `
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">PHẦN 1 (5 điểm): Viết lại câu (No more than 3 words)</h3>
+        </div>
+        ${p1Html}
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">PHẦN 2 (5 điểm): Viết Email — ${B1Grader.escapeHtml(w.p2.title)}</h3>
+            <span class="exam-badge">${B1Grader.escapeHtml(w.p2.type)} · 35–45 từ</span>
+          </div>
+        </div>
+        <div class="passage-col" style="margin-bottom:12px;">${B1Grader.escapeHtml(w.p2.prompt)}</div>
+        <textarea class="practice-textarea" placeholder="Write your email here (Dear ...,)..."
+          oninput="inputExamDraft('w_p2', this.value, 'exam_wc_p2', 35, 50)">${B1Grader.escapeHtml(w2Val)}</textarea>
+        <div class="word-count-bar" id="exam_wc_p2">
+          <span>Số từ: <b>${wc2}</b> (Mục tiêu: 35–50 từ)</span>
+          <span style="color:${wc2 >= 35 ? "#15803d" : "#b45309"};">${wc2 >= 35 ? "✅ Đủ số từ tối thiểu" : `Còn thiếu ${35 - wc2} từ`}</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">PHẦN 3 (15 điểm): Viết đoạn văn (120–150 từ, viết liền 1 đoạn)</h3>
+            <span class="exam-badge green">${B1Grader.escapeHtml(w.p3.title)}</span>
+          </div>
+        </div>
+        <div class="passage-col" style="margin-bottom:12px;">${B1Grader.escapeHtml(w.p3.prompt)}</div>
+        <textarea class="practice-textarea" style="min-height:180px;" placeholder="Write a single paragraph of 120-150 words..."
+          oninput="inputExamDraft('w_p3', this.value, 'exam_wc_p3', 120, 150)">${B1Grader.escapeHtml(w3Val)}</textarea>
+        <div class="word-count-bar" id="exam_wc_p3">
+          <span>Số từ: <b>${wc3}</b> (Mục tiêu: 120–150 từ)</span>
+          <span style="color:${wc3 >= 120 ? "#15803d" : "#b45309"};">${wc3 >= 120 ? "✅ Đủ số từ tối thiểu" : `Còn thiếu ${120 - wc3} từ`}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderSpeakRecUnit(recKey, titleEn, audioText, minWordsHint) {
+    const entry = getSpeakingEntry(recKey) || { transcript: "", durationSec: 0, usedMic: false };
+    const isRec = EXAM_STATE.activeRecKey === recKey;
+    const audioUrl = EXAM_STATE.audioUrls[recKey];
+    const encodedQ = encodeURIComponent(audioText || "").replace(/'/g, "%27");
+    const wc = B1Grader.countWords(entry.transcript);
+
+    return `
+      <div class="question-box">
+        <div class="q-header">
+          <div class="q-title-en">${B1Grader.escapeHtml(titleEn)}</div>
+          ${audioText ? `<button class="tts-btn" onclick="playSpeakingPrompt('${encodedQ}')">🔊 Nghe giám khảo</button>` : ""}
+        </div>
+
+        <div class="rec-box">
+          <div class="rec-controls">
+            <button class="rec-btn ${isRec ? "recording" : ""}" onclick="toggleSpeakingRecord('${recKey}')">
+              ${isRec ? "⏹ Dừng nói" : "🎤 Bắt đầu nói"}
+            </button>
+            <span id="speak_st_${recKey}" class="rec-status">
+              ${isRec ? "Đang thu âm..." : (entry.durationSec ? `Đã thu ${entry.durationSec}s` : "Bấm Ghi âm hoặc gõ câu trả lời bên dưới")}
+            </span>
+            <span id="speak_wc_${recKey}" class="exam-badge">${wc} từ · ${minWordsHint}</span>
+          </div>
+
+          <textarea id="speak_ta_${recKey}" class="live-transcript"
+            placeholder="Nội dung nhận diện giọng nói sẽ hiện ở đây (bạn có thể sửa chính tả hoặc tự gõ nếu không có micro)..."
+            oninput="inputSpeakingTranscript('${recKey}', this.value)">${B1Grader.escapeHtml(entry.transcript)}</textarea>
+
+          ${audioUrl ? `<div style="margin-top:8px;"><audio controls src="${audioUrl}" style="width:100%; height:34px;"></audio></div>` : ""}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderActiveSpeaking() {
+    const s = EXAM_STATE.examData.speaking;
+    const srSupported = B1Grader.isSpeechRecognitionSupported();
+
+    const p1Html = s.part1.map((q, idx) =>
+      renderSpeakRecUnit(`p1_${idx}`, `Câu ${idx + 1}: ${q.q}`, q.q, "Gợi ý >= 10 từ")
+    ).join("");
+
+    const p2Html = renderSpeakRecUnit("p2", "Bài nói chủ đề (Long Turn)", s.part2.prompt, "Mục tiêu 100–150 từ");
+
+    const p3Html = s.part3.map((q, idx) =>
+      renderSpeakRecUnit(`p3_${idx}`, `Thảo luận ${idx + 1}: ${q.q}`, q.q, "Gợi ý >= 18 từ")
+    ).join("");
+
+    return `
+      ${!srSupported ? `
+        <div class="card" style="background:#fffbeb; border-color:#f59e0b;">
+          <b>⚠️ Trình duyệt hiện tại không hỗ trợ Web Speech API (nhận diện giọng nói trực tiếp).</b>
+          <div style="font-size:0.88rem; margin-top:4px;">Bạn nên dùng Chrome / Edge / Safari để thu âm tự động, hoặc gõ nội dung câu trả lời vào ô bên dưới để hệ thống chấm điểm.</div>
+        </div>
+      ` : ""}
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">PHẦN 1 (6 điểm): Phỏng vấn cá nhân — 7 câu hỏi</h3>
+        </div>
+        ${p1Html}
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">PHẦN 2 (8 điểm): Nói chủ đề (Long Turn)</h3>
+        </div>
+        <div class="passage-col" style="margin-bottom:10px;">${B1Grader.escapeHtml(s.part2.prompt)}</div>
+        <div class="prep-timer-box">
+          <button class="action-btn outline" onclick="startSpeakingPrepTimer()">
+            ${EXAM_STATE.prepTimerInterval ? "⏹ Dừng đếm 1 phút chuẩn bị" : "⏱ Đếm ngược 1 phút chuẩn bị"}
+          </button>
+          <span id="prepCountdownText" style="font-weight:700; color:#92400e;">
+            ${EXAM_STATE.prepSecondsLeft > 0 ? `Còn ${EXAM_STATE.prepSecondsLeft} giây chuẩn bị...` : "Phòng thi thật cho 1 phút chuẩn bị trước khi nói 2 phút."}
+          </span>
+        </div>
+        ${p2Html}
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">PHẦN 3 (6 điểm): Thảo luận mở rộng — 2 câu hỏi</h3>
+        </div>
+        ${p3Html}
+      </div>
+    `;
+  }
+
+  function renderActiveView() {
+    const ed = EXAM_STATE.examData;
+    const sk = EXAM_STATE.activeSkill;
+    let body = "";
+    if (sk === "listening") body = renderActiveListening();
+    else if (sk === "reading") body = renderActiveReading();
+    else if (sk === "writing") body = renderActiveWriting();
+    else if (sk === "speaking") body = renderActiveSpeaking();
+
+    const curIdx = ed.skills.indexOf(sk);
+    const nextSkill = curIdx >= 0 && curIdx < ed.skills.length - 1 ? ed.skills[curIdx + 1] : null;
+
+    return `
+      <div id="pauseMask" class="card" style="display:${EXAM_STATE.isPaused ? "block" : "none"}; text-align:center; padding:32px;">
+        <h3>⏸ Bài thi đang tạm dừng</h3>
+        <p style="color:#64748b; margin:8px 0 14px;">Đồng hồ đã dừng lại. Bấm Tiếp tục để làm tiếp.</p>
+        <button class="start-exam-btn" onclick="togglePauseExam()">▶ Tiếp tục làm bài</button>
+      </div>
+
+      <div style="display:${EXAM_STATE.isPaused ? "none" : "block"};">
+        ${ed.skills.length > 1 ? renderSkillStepper() : ""}
+        ${body}
+        <div class="card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <button class="action-btn outline" onclick="backToExamSetup()">← Thoát ra chọn đề khác</button>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            ${nextSkill ? `<button class="action-btn" onclick="switchExamSkill('${nextSkill}')">Chuyển sang ${SKILL_LABEL[nextSkill]} →</button>` : ""}
+            <button class="action-btn" style="background:#dc2626;" onclick="submitExam(false)">✅ Nộp bài & Chấm điểm</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // ==================== 14. RENDER MÀN HÌNH KẾT QUẢ & XEM LẠI ====================
+  global.setReviewFilter = function (f) {
+    EXAM_STATE.reviewFilter = f;
+    renderExam();
+  };
+
+  function setupAITriggers(ed, gr) {
+    if (gr.writingP2) {
+      global.examAiW2Trigger = async () => {
+        const slot = document.getElementById("examAiW2");
+        if (!slot) return;
+        slot.innerHTML = `<div class="ai-feedback-box">⏳ Đang gửi bài Email sang Gemini AI...</div>`;
+        try {
+          const reply = await B1Grader.gradeWithGeminiAI(
+            "Writing Part 2 (Email 35-45 từ)",
+            ed.writing.p2.prompt,
+            EXAM_STATE.answers["w_p2"] || "",
+            ed.writing.p2.sampleEasy,
+            5
+          );
+          slot.innerHTML = `<div class="ai-feedback-box">${B1Grader.escapeHtml(reply)}</div>`;
+        } catch (err) {
+          slot.innerHTML = `<div class="ai-feedback-box" style="color:#b91c1c;">⚠️ ${B1Grader.escapeHtml(err.message)}</div>`;
+        }
+      };
+    }
+
+    if (gr.writingP3) {
+      global.examAiW3Trigger = async () => {
+        const slot = document.getElementById("examAiW3");
+        if (!slot) return;
+        slot.innerHTML = `<div class="ai-feedback-box">⏳ Đang gửi đoạn văn sang Gemini AI...</div>`;
+        try {
+          const reply = await B1Grader.gradeWithGeminiAI(
+            "Writing Part 3 (Paragraph 120-150 từ)",
+            ed.writing.p3.prompt,
+            EXAM_STATE.answers["w_p3"] || "",
+            ed.writing.p3.sampleEasy,
+            15
+          );
+          slot.innerHTML = `<div class="ai-feedback-box">${B1Grader.escapeHtml(reply)}</div>`;
+        } catch (err) {
+          slot.innerHTML = `<div class="ai-feedback-box" style="color:#b91c1c;">⚠️ ${B1Grader.escapeHtml(err.message)}</div>`;
+        }
+      };
+    }
+
+    if (gr.speaking) {
+      global.examAiSpeakTrigger = async () => {
+        const slot = document.getElementById("examAiSpeak");
+        if (!slot) return;
+        slot.innerHTML = `<div class="ai-feedback-box">⏳ Đang gửi bài Nói sang Gemini AI...</div>`;
+        try {
+          const promptFull = `Part 1: ${ed.speaking.part1.map(x => x.q).join(" | ")}\nPart 2: ${ed.speaking.part2.prompt}\nPart 3: ${ed.speaking.part3.map(x => x.q).join(" | ")}`;
+          const sampleFull = `Part 2 sample: ${ed.speaking.part2.sampleSpeech}`;
+          const reply = await B1Grader.gradeWithGeminiAI(
+            "Speaking B1 (3 parts)",
+            promptFull,
+            gr.speaking.combinedText,
+            sampleFull,
+            20
+          );
+          slot.innerHTML = `<div class="ai-feedback-box">${B1Grader.escapeHtml(reply)}</div>`;
+        } catch (err) {
+          slot.innerHTML = `<div class="ai-feedback-box" style="color:#b91c1c;">⚠️ ${B1Grader.escapeHtml(err.message)}</div>`;
+        }
+      };
+    }
+  }
+
+  function renderReviewObjectiveItems(items) {
+    const filtered = EXAM_STATE.reviewFilter === "wrong" ? items.filter(it => !it.isCorrect) : items;
+    if (!filtered.length) {
+      return `<div class="card"><p style="color:#15803d; font-weight:700;">🎉 Không có câu nào làm sai trong phần này!</p></div>`;
+    }
+
+    return filtered.map(it => {
+      const boxCls = it.isCorrect ? "question-box correct-box" : "question-box wrong-box";
+      if (it.qType === "blank") {
+        const b = it.q;
+        return `
+          <div class="${boxCls}">
+            <div style="font-weight:700;">[${it.part}] Câu ${b.qNum}: ${B1Grader.escapeHtml(b.context)}</div>
+            <div style="margin-top:6px; font-size:0.9rem;">
+              Bạn điền: <b>${B1Grader.escapeHtml(it.userAns || "(Bỏ trống)")}</b> ·
+              Đáp án đúng: <b style="color:#15803d;">${B1Grader.escapeHtml(b.answer)}</b>
+              ${b.altAnswers ? ` (hoặc ${B1Grader.escapeHtml(b.altAnswers.join(" / "))})` : ""}
+            </div>
+            <div class="explain-box"><div class="tip-line">💡 ${B1Grader.escapeHtml(b.hint || "")}</div></div>
+          </div>
+        `;
+      }
+
+      if (it.qType === "rewrite") {
+        const q = it.q;
+        return `
+          <div class="${boxCls}">
+            <div class="q-title-en">[${it.part}] ${B1Grader.escapeHtml(q.original)}</div>
+            <div class="q-title-vi">🇻🇳 ${B1Grader.escapeHtml(q.originalVi)}</div>
+            <div style="margin:6px 0; font-weight:700;">
+              👉 ${B1Grader.escapeHtml(q.rewritePrefix)} [${B1Grader.escapeHtml(it.userAns || "...")}] ${B1Grader.escapeHtml(q.rewriteSuffix)}
+            </div>
+            <div class="explain-box">
+              <div class="tip-line">✅ Đáp án đúng: "${B1Grader.escapeHtml(q.answer)}"</div>
+              <div>🇻🇳 ${B1Grader.escapeHtml(q.rewriteVi)}</div>
+              <div>💡 ${B1Grader.escapeHtml(q.explanation)}</div>
+            </div>
+          </div>
+        `;
+      }
+
+      const q = it.q;
+      const rightLabel = q.answer;
+      const qTitle = q.question || q.text || q.signText || `Câu ${q.qNum}`;
+      const qTitleVi = q.questionVi || q.textVi || q.signVi || "";
+      const audioSrc = q.transcript || "";
+      const encodedAudio = encodeURIComponent(audioSrc).replace(/'/g, "%27");
+
+      return `
+        <div class="${boxCls}">
+          <div class="q-header">
+            <div>
+              <div class="q-title-en">[${it.part}] ${B1Grader.escapeHtml(qTitle)}</div>
+              ${qTitleVi ? `<div class="q-title-vi">🇻🇳 ${B1Grader.escapeHtml(qTitleVi)}</div>` : ""}
+            </div>
+            ${audioSrc ? `<button class="tts-btn" onclick="speakExamReviewAudio('${encodedAudio}')">▶ Nghe lại</button>` : ""}
+          </div>
+          ${q.image ? `<div class="q-image-wrap"><img src="${q.image}" alt="" loading="lazy" /></div>` : ""}
+          <div style="font-size:0.92rem; margin:6px 0;">
+            Bạn chọn: <b>${B1Grader.escapeHtml(it.userAns || "(Bỏ trống)")}</b> ·
+            Đáp án đúng: <b style="color:#15803d;">${B1Grader.escapeHtml(rightLabel)}</b>
+            ${it.isCorrect ? " ✅" : " ❌"}
+          </div>
+          <div class="explain-box">
+            <div class="tip-line">🎯 ${B1Grader.escapeHtml(q.tip || q.explanation || "")}</div>
+            ${q.transcript ? `
+              <div class="transcript-box">
+                <div class="transcript-en"><b>🎙️ Tapescript:</b>\n${B1Grader.escapeHtml(q.transcript)}</div>
+                ${q.transcriptVi ? `<div class="transcript-vi"><b>🇻🇳 Dịch:</b>\n${B1Grader.escapeHtml(q.transcriptVi)}</div>` : ""}
+              </div>
+            ` : ""}
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  global.speakExamReviewAudio = function (encoded) {
+    speakExamText(decodeURIComponent(encoded));
+  };
+
+  function renderReviewView() {
+    const ed = EXAM_STATE.examData;
+    const gr = EXAM_STATE.gradeResult;
+    if (!gr) return "";
+
+    setupAITriggers(ed, gr);
+
+    const breakdownRows = [];
+    if (gr.objective.listening) {
+      const l = gr.objective.listening;
+      breakdownRows.push(`<tr><td><b>🎧 Nghe (Listening)</b></td><td>P1: ${l.p1}/7 · P2: ${l.p2}/6 · P3: ${l.p3}/12</td><td><b>${l.total} / 25</b></td><td>${formatTime(EXAM_STATE.skillElapsedSec.listening)}</td></tr>`);
+    }
+    if (gr.objective.reading) {
+      const r = gr.objective.reading;
+      breakdownRows.push(`<tr><td><b>📖 Đọc (Reading)</b></td><td>P1: ${r.p1}/5 · P2: ${r.p2}/5 · P3: ${r.p3}/5 · P4: ${r.p4}/5 · P5: ${r.p5}/10</td><td><b>${r.total} / 30</b></td><td>${formatTime(EXAM_STATE.skillElapsedSec.reading)}</td></tr>`);
+    }
+    if (ed.skills.includes("writing")) {
+      const wTotal = Math.round((gr.objective.writingP1.total + gr.writingP2.score + gr.writingP3.score) * 100) / 100;
+      breakdownRows.push(`<tr><td><b>✍️ Viết (Writing)</b></td><td>P1: ${gr.objective.writingP1.total}/5 · Email: ${gr.writingP2.score}/5 · Đoạn văn: ${gr.writingP3.score}/15</td><td><b>${wTotal} / 25</b></td><td>${formatTime(EXAM_STATE.skillElapsedSec.writing)}</td></tr>`);
+    }
+    if (gr.speaking) {
+      const s = gr.speaking;
+      breakdownRows.push(`<tr><td><b>🗣️ Nói (Speaking)</b></td><td>P1: ${s.part1Score}/6 · P2: ${s.part2Score}/8 · P3: ${s.part3Score}/6</td><td><b>${s.score} / 20</b></td><td>${formatTime(EXAM_STATE.skillElapsedSec.speaking)}</td></tr>`);
+    }
+
+    const audioMap = {};
+    if (ed.skills.includes("speaking")) {
+      ed.speaking.part1.forEach((_, i) => {
+        if (EXAM_STATE.audioUrls[`p1_${i}`]) audioMap[`Part 1 - Câu ${i + 1}`] = EXAM_STATE.audioUrls[`p1_${i}`];
+      });
+      if (EXAM_STATE.audioUrls["p2"]) audioMap["Part 2 - Long Turn"] = EXAM_STATE.audioUrls["p2"];
+      ed.speaking.part3.forEach((_, i) => {
+        if (EXAM_STATE.audioUrls[`p3_${i}`]) audioMap[`Part 3 - Câu ${i + 1}`] = EXAM_STATE.audioUrls[`p3_${i}`];
+      });
+    }
+
+    return `
+      <div class="score-hero">
+        <div>
+          <div style="font-size:0.9rem; color:#475569; font-weight:700;">${B1Grader.escapeHtml(ed.title)} · ${B1Grader.escapeHtml(MODE_CONFIG[ed.mode].label)}</div>
+          <div class="score-big">${gr.totalScore} / ${gr.maxScore} điểm <span style="font-size:1.15rem; color:#475569;">(${gr.scale10}/10 · ${gr.pct}%)</span></div>
+          <span class="score-status-tag ${gr.passed ? "pass" : "fail"}">
+            ${gr.passed ? "✅ ĐẠT MỐC B1 (>= 50%)" : "⚠️ CHƯA ĐẠT MỐC B1 (< 50%) — Cần ôn thêm câu sai"}
+          </span>
+          ${gr.autoTriggered ? `<div style="margin-top:6px; font-size:0.84rem; color:#b45309;">⏰ Đã tự động nộp bài khi hết giờ.</div>` : ""}
+        </div>
+        <div style="text-align:right;">
+          <div style="font-size:0.9rem; color:#475569;">⏱ Tổng thời gian làm bài</div>
+          <div style="font-size:1.4rem; font-weight:900;">${formatTime(EXAM_STATE.totalElapsedSec)}</div>
+          <div style="margin-top:8px; display:flex; gap:8px; justify-content:flex-end;">
+            <button class="action-btn outline" onclick="backToExamSetup()">Chọn đề khác</button>
+            <button class="action-btn" onclick="startExam()">🔄 Thi lại đề này</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h3 class="card-title">📊 Bảng tổng hợp điểm & thời gian từng kỹ năng</h3></div>
+        <div style="overflow-x:auto;">
+          <table class="history-table">
+            <thead><tr><th>Kỹ năng</th><th>Chi tiết từng phần</th><th>Điểm</th><th>Thời gian</th></tr></thead>
+            <tbody>${breakdownRows.join("")}</tbody>
+          </table>
+        </div>
+      </div>
+
+      ${gr.writingP2 ? B1Grader.renderWritingFeedbackHTML(gr.writingP2, "✍️ Writing Part 2 — Chấm Email", EXAM_STATE.answers["w_p2"] || "", ed.writing.p2.sampleEasy, ed.writing.p2.sampleEasyVi, "examAiW2") : ""}
+
+      ${gr.writingP3 ? B1Grader.renderWritingFeedbackHTML(gr.writingP3, "✍️ Writing Part 3 — Chấm Đoạn Văn", EXAM_STATE.answers["w_p3"] || "", ed.writing.p3.sampleEasy, ed.writing.p3.sampleEasyVi, "examAiW3") : ""}
+
+      ${gr.speaking ? B1Grader.renderSpeakingFeedbackHTML(gr.speaking, ed.speaking, audioMap, "examAiSpeak") : ""}
+
+      ${gr.objective.itemsReview.length ? `
+        <div class="card">
+          <div class="review-filter-bar">
+            <h3 class="card-title">📝 Xem lại bài làm & Đáp án giải thích (${gr.objective.itemsReview.length} câu)</h3>
+            <div style="display:flex; gap:6px;">
+              <button class="sub-pill ${EXAM_STATE.reviewFilter === "all" ? "active" : ""}" onclick="setReviewFilter('all')">Tất cả (${gr.objective.itemsReview.length})</button>
+              <button class="sub-pill ${EXAM_STATE.reviewFilter === "wrong" ? "active" : ""}" onclick="setReviewFilter('wrong')">Chỉ câu sai (${gr.objective.itemsReview.filter(i => !i.isCorrect).length})</button>
+            </div>
+          </div>
+          ${renderReviewObjectiveItems(gr.objective.itemsReview)}
+        </div>
+      ` : ""}
+    `;
+  }
+
+  // ==================== 15. RENDER CHÍNH ====================
+  function renderExam() {
+    const root = document.getElementById("examRoot");
+    if (!root) return;
+
+    if (EXAM_STATE.phase === "setup") {
+      root.innerHTML = renderSetupView();
+    } else if (EXAM_STATE.phase === "active") {
+      root.innerHTML = renderActiveView();
+    } else if (EXAM_STATE.phase === "grading") {
+      root.innerHTML = `
+        <div class="card" style="text-align:center; padding:36px;">
+          <h3>⏳ Đang chấm điểm tự động...</h3>
+          <p style="color:#64748b; margin-top:6px;">Đang kiểm tra ngữ pháp bằng LanguageTool và tổng hợp kết quả Nói / Viết.</p>
+        </div>
+      `;
+    } else if (EXAM_STATE.phase === "review") {
+      root.innerHTML = renderReviewView();
+    }
+  }
+
+  window.addEventListener("beforeunload", e => {
+    if (EXAM_STATE.phase === "active") {
+      e.preventDefault();
+      e.returnValue = "";
+    }
+  });
+
+  document.addEventListener("DOMContentLoaded", () => {
+    renderHeaderControls();
+    renderExam();
+  });
+
+  // Expose phục vụ test kiểm chứng
+  global.__EXAM_INTERNALS = {
+    MODE_CONFIG,
+    stripViHints,
+    assembleExam,
+    buildListeningP3AudioText,
+    normalizeBlankAnswer
+  };
+})(window);

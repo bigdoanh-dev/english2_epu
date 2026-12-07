@@ -1,0 +1,725 @@
+/* GIAO DIỆN PHÒNG THI THỬ B1 & KẾT QUẢ CHẤM NÓI / VIẾT */
+/* Lưu ý: simple.css ẩn .badge nên mọi huy hiệu ở đây dùng class .exam-badge / .score-pill / .kw-chip */
+
+.exam-bar-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.timer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  font-weight: 800;
+  font-size: 0.92rem;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+.timer-pill.warn {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
+.timer-pill.danger {
+  background: #fee2e2;
+  border-color: #ef4444;
+  color: #991b1b;
+  animation: pulseTimer 1s infinite;
+}
+
+.timer-pill.paused {
+  background: #e2e8f0;
+  color: #475569;
+}
+
+@keyframes pulseTimer {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.03); }
+}
+
+.exam-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.exam-badge.green {
+  background: #dcfce7;
+  color: #15803d;
+  border-color: #86efac;
+}
+
+.exam-badge.amber {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #fde68a;
+}
+
+.exam-badge.purple {
+  background: #f3e8ff;
+  color: #6b21a8;
+  border-color: #d8b4fe;
+}
+
+/* MÀN HÌNH CHỌN ĐỀ THI */
+.exam-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.exam-card {
+  background: #fff;
+  border: 2px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 13px 14px;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.exam-card:hover {
+  border-color: #2563eb;
+  transform: translateY(-1px);
+}
+
+.exam-card.selected {
+  border-color: #111827;
+  background: #f8fafc;
+  box-shadow: 0 0 0 2px rgba(17, 24, 39, 0.08);
+}
+
+.exam-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.exam-card-title {
+  font-weight: 800;
+  font-size: 0.98rem;
+  color: #0f172a;
+}
+
+.exam-card-sub {
+  font-size: 0.82rem;
+  color: #475569;
+  line-height: 1.4;
+}
+
+.exam-best-badge {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #047857;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.mode-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.mode-card {
+  background: #fff;
+  border: 2px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 12px;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s;
+}
+
+.mode-card:hover {
+  border-color: #2563eb;
+}
+
+.mode-card.selected {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+
+.mode-card b {
+  display: block;
+  font-size: 0.94rem;
+  color: #0f172a;
+}
+
+.mode-card span {
+  font-size: 0.8rem;
+  color: #475569;
+}
+
+.rule-toggles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.rule-toggle-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.rule-toggle-item input {
+  margin-top: 3px;
+}
+
+.setup-start-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.start-exam-btn {
+  background: #111827;
+  color: #fff;
+  border: none;
+  border-radius: 10px;
+  padding: 12px 24px;
+  font-size: 1rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.start-exam-btn:hover {
+  background: #1d4ed8;
+}
+
+/* THANH BƯỚC KỸ NĂNG & BẢNG ĐIỀU HƯỚNG CÂU HỎI */
+.exam-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.stepper-btn {
+  flex: 1;
+  min-width: 140px;
+  background: #fff;
+  border: 2px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s;
+}
+
+.stepper-btn.active {
+  border-color: #111827;
+  background: #111827;
+  color: #fff;
+}
+
+.stepper-btn small {
+  display: block;
+  font-size: 0.78rem;
+  opacity: 0.82;
+}
+
+.q-nav-panel {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+}
+
+.q-nav-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 0.88rem;
+}
+
+.q-nav-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.q-nav-btn {
+  min-width: 34px;
+  height: 32px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #334155;
+  font-weight: 700;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.q-nav-btn.done {
+  background: #111827;
+  color: #fff;
+  border-color: #111827;
+}
+
+.q-nav-btn.flagged {
+  box-shadow: 0 0 0 2px #f59e0b;
+}
+
+.q-nav-btn.correct {
+  background: #16a34a;
+  color: #fff;
+  border-color: #16a34a;
+}
+
+.q-nav-btn.wrong {
+  background: #dc2626;
+  color: #fff;
+  border-color: #dc2626;
+}
+
+/* TRẠNG THÁI CHỌN ĐÁP ÁN TRONG KHI THI (TRUNG TÍNH, KHÔNG LỘ ĐÚNG/SAI) */
+.opt-btn.exam-selected {
+  background: #eff6ff;
+  border-color: #2563eb;
+  color: #1e3a8a;
+  font-weight: 800;
+}
+
+.flag-btn {
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #475569;
+  cursor: pointer;
+}
+
+.flag-btn.flagged {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
+.play-limit-badge {
+  font-size: 0.78rem;
+  color: #475569;
+  font-weight: 700;
+  padding: 4px 8px;
+  background: #f1f5f9;
+  border-radius: 6px;
+}
+
+.tts-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* PHÒNG THI NÓI & THU ÂM */
+.rec-box {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 12px;
+  margin-top: 10px;
+}
+
+.rec-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.rec-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid #111827;
+  background: #111827;
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+
+.rec-btn.recording {
+  background: #dc2626;
+  border-color: #b91c1c;
+  animation: pulseTimer 1s infinite;
+}
+
+.rec-status {
+  font-size: 0.84rem;
+  color: #475569;
+  font-weight: 600;
+}
+
+.live-transcript {
+  width: 100%;
+  min-height: 76px;
+  padding: 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  resize: vertical;
+  background: #fff;
+}
+
+.prep-timer-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  padding: 10px 12px;
+  border-radius: 10px;
+  margin: 10px 0;
+  font-size: 0.88rem;
+}
+
+/* KẾT QUẢ & CHẤM ĐIỂM TỰ ĐỘNG */
+.score-hero {
+  background: #fff;
+  border: 2px solid #111827;
+  border-radius: 14px;
+  padding: 20px;
+  margin-bottom: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.score-big {
+  font-size: 2.1rem;
+  font-weight: 900;
+  color: #111827;
+  line-height: 1.1;
+}
+
+.score-status-tag {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: 0.86rem;
+}
+
+.score-status-tag.pass {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.score-status-tag.fail {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.grade-card {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 14px;
+}
+
+.grade-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.score-pill {
+  background: #111827;
+  color: #fff;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: 0.95rem;
+}
+
+.rubric-list {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.rubric-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 0.88rem;
+  margin-bottom: 4px;
+  gap: 8px;
+}
+
+.rubric-track {
+  height: 8px;
+  background: #f1f5f9;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.rubric-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.3s ease;
+}
+
+.kw-wrap {
+  margin: 10px 0;
+}
+
+.kw-chip {
+  display: inline-block;
+  margin: 2px 6px 2px 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.kw-chip.hit {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.kw-chip.miss {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.lt-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 12px;
+  margin-top: 10px;
+}
+
+.lt-box-head {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.86rem;
+  margin-bottom: 8px;
+}
+
+.lt-source {
+  color: #475569;
+  font-size: 0.8rem;
+}
+
+.lt-highlighted {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  line-height: 1.7;
+  font-size: 0.94rem;
+}
+
+mark.lt-err {
+  background: #fee2e2;
+  color: #991b1b;
+  text-decoration: underline wavy #dc2626;
+  padding: 0 2px;
+  border-radius: 3px;
+  cursor: help;
+}
+
+.lt-err-list {
+  margin: 10px 0 0 18px;
+  font-size: 0.86rem;
+  color: #334155;
+}
+
+.lt-err-item {
+  margin-bottom: 4px;
+}
+
+.lt-bad {
+  color: #dc2626;
+  font-weight: 700;
+}
+
+.lt-fix {
+  color: #15803d;
+  margin-left: 4px;
+}
+
+.grade-suggestions {
+  margin-top: 12px;
+  padding: 10px 12px;
+  background: #fffbeb;
+  border-left: 4px solid #f59e0b;
+  border-radius: 8px;
+  font-size: 0.88rem;
+}
+
+.grade-suggestions ul {
+  margin: 6px 0 0 18px;
+}
+
+.sample-compare summary {
+  cursor: pointer;
+  margin-top: 10px;
+  font-weight: 700;
+  color: #1d4ed8;
+  font-size: 0.88rem;
+}
+
+.audio-playback-list {
+  margin: 10px 0;
+  display: grid;
+  gap: 8px;
+  font-size: 0.86rem;
+}
+
+.audio-playback-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: #f8fafc;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+}
+
+.audio-playback-item audio {
+  height: 32px;
+  max-width: 280px;
+}
+
+.lt-footer-note {
+  margin-top: 10px;
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.ai-trigger-row {
+  margin-top: 12px;
+}
+
+.ai-feedback-box {
+  margin-top: 10px;
+  padding: 12px 14px;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  border-radius: 10px;
+  font-size: 0.9rem;
+  white-space: pre-line;
+  line-height: 1.6;
+}
+
+.review-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.history-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+  margin-top: 8px;
+}
+
+.history-table th,
+.history-table td {
+  border: 1px solid #e2e8f0;
+  padding: 8px 10px;
+  text-align: left;
+}
+
+.history-table th {
+  background: #f8fafc;
+  font-weight: 700;
+}
+
+.gemini-key-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.gemini-key-bar input {
+  flex: 1;
+  min-width: 220px;
+  padding: 7px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 0.88rem;
+}
+
+@media (max-width: 680px) {
+  .exam-bar-controls {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .score-big {
+    font-size: 1.65rem;
+  }
+  .stepper-btn {
+    min-width: 120px;
+  }
+}

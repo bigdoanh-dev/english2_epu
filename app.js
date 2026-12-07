@@ -152,6 +152,7 @@ function renderDashboard() {
       <h2 class="card-title" style="margin-bottom:6px;">Học theo thứ tự này</h2>
       <p style="color:#6b7280; margin-bottom:14px;">Chọn một phần để bắt đầu. Bấm Nghe để nghe mẫu, bật Dịch khi cần trợ giúp.</p>
       <div class="steps">
+        <div class="step" onclick="window.location.href='exam.html'" style="border-color:#111827; background:#f8fafc;"><b>🎯 Thi thử tính giờ (10 đề Full 4 kỹ năng + Chấm Nói & Viết)</b><span>Làm bài theo thời gian chuẩn phòng thi, ẩn đáp án, tự động chấm điểm bằng LanguageTool & Web Speech API.</span></div>
         <div class="step" onclick="switchSkill('reading'); selectReadingPart('p5')"><b>1. Đọc – Phần 5 (10 điểm)</b><span>10 đoạn điền từ. Làm 2–3 lượt là thuộc.</span></div>
         <div class="step" onclick="switchSkill('listening'); selectListeningTab('de1')"><b>2. Nghe – Phần 3 (12 điểm)</b><span>Điền 12 từ mỗi đề, có hộp gợi ý từ.</span></div>
         <div class="step" onclick="switchSkill('writing'); selectWritingTab('p3')"><b>3. Viết đoạn văn = Nói phần 2</b><span>10 chủ đề giống nhau. Học 1 bài dùng cho cả 2.</span></div>
@@ -1186,6 +1187,10 @@ function renderWritingPart2() {
           <span>Số từ hiện tại: <b>${wordCount}</b> từ (Chuẩn bài thi: 35 - 50 từ)</span>
           <span style="color:${wordCount >= 35 ? '#16a34a' : '#d97706'};">${wordCount >= 35 ? '✅ Đã đạt đủ số từ yêu cầu!' : '⚠️ Cần viết thêm cho đủ ít nhất 35 từ'}</span>
         </div>
+        <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="action-btn" onclick="gradePracticeWritingP2('${test.id}', '${draftKey}')">✨ Chấm điểm bài viết (LanguageTool)</button>
+        </div>
+        <div id="practiceGradeResult_${test.id}" style="margin-top:12px;"></div>
       </div>
     </div>
   `;
@@ -1246,6 +1251,10 @@ function renderWritingPart3() {
           <span>Số từ hiện tại: <b>${wordCount}</b> từ (Yêu cầu: ít nhất 120 từ)</span>
           <span style="color:${wordCount >= 120 ? '#16a34a' : '#d97706'};">${wordCount >= 120 ? '✅ Tuyệt vời! Đã đủ từ 120 từ trở lên!' : `⚠️ Còn thiếu ${120 - wordCount} từ nữa để đạt mốc 120 từ`}</span>
         </div>
+        <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="action-btn" onclick="gradePracticeWritingP3('${test.id}', '${draftKey}')">✨ Chấm điểm bài viết (LanguageTool)</button>
+        </div>
+        <div id="practiceGradeResult_${test.id}" style="margin-top:12px;"></div>
       </div>
     </div>
   `;
@@ -1426,6 +1435,23 @@ function renderSpeakingTest(test) {
 
     <div class="card">
       <div class="card-header">
+        <h3 class="card-title">🎤 TẬP NÓI & CHẤM ĐIỂM TỰ ĐỘNG (PHẦN 2 - LONG TURN)</h3>
+      </div>
+      <div class="rec-box">
+        <div class="rec-controls">
+          <button id="practiceSpeakBtn_${test.id}" class="rec-btn" onclick="togglePracticeSpeakRecord('${test.id}')">🎤 Bắt đầu nói thử</button>
+          <button class="action-btn" onclick="gradePracticeSpeakingP2('${test.id}')">✨ Chấm điểm bài nói</button>
+          <span id="practiceSpeakStatus_${test.id}" class="rec-status">Bấm Ghi âm để nói hoặc tự gõ nội dung bên dưới</span>
+        </div>
+        <textarea id="practiceSpeakTa_${test.id}" class="live-transcript" placeholder="Nội dung bạn nói sẽ hiện tại đây..."
+          oninput="updatePracticeSpeakText('${test.id}', this.value)">${(STATE.userAnswers[`speak_practice_${test.id}`] || "").replace(/</g, "&lt;")}</textarea>
+        <div id="practiceSpeakAudio_${test.id}" style="margin-top:8px;"></div>
+      </div>
+      <div id="practiceSpeakGrade_${test.id}" style="margin-top:12px;"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
         <h3 class="card-title">🎯 QUIZ LUYỆN PHẢN XẠ NÓI CHO ĐỀ NÀY (Ghép câu hỏi giám khảo với câu trả lời đúng)</h3>
         <span class="badge badge-purple">5 câu trắc nghiệm phản xạ</span>
       </div>
@@ -1438,3 +1464,86 @@ function renderSpeakingTest(test) {
 document.addEventListener("DOMContentLoaded", () => {
   renderMainContent();
 });
+
+// ==================== 6. CHẤM NÓI & VIẾT TRONG TRANG ÔN TẬP (DÙNG B1Grader) ====================
+window.gradePracticeWritingP2 = async function(testId, draftKey) {
+  const test = WRITING_PART2_TESTS.find(t => t.id === testId);
+  const slot = document.getElementById(`practiceGradeResult_${testId}`);
+  if (!test || !slot || typeof B1Grader === "undefined") return;
+  slot.innerHTML = `<div class="rec-status">⏳ Đang chấm điểm Email bằng LanguageTool...</div>`;
+  const text = STATE.userAnswers[draftKey] || "";
+  const res = await B1Grader.gradeWritingPart2(text, test, STATE.accent);
+  slot.innerHTML = B1Grader.renderWritingFeedbackHTML(res, `Kết quả chấm — ${test.title}`, text, test.sampleEasy, test.sampleEasyVi);
+};
+
+window.gradePracticeWritingP3 = async function(testId, draftKey) {
+  const test = WRITING_PART3_TESTS.find(t => t.id === testId);
+  const slot = document.getElementById(`practiceGradeResult_${testId}`);
+  if (!test || !slot || typeof B1Grader === "undefined") return;
+  slot.innerHTML = `<div class="rec-status">⏳ Đang chấm điểm Đoạn văn bằng LanguageTool...</div>`;
+  const text = STATE.userAnswers[draftKey] || "";
+  const res = await B1Grader.gradeWritingPart3(text, test, STATE.accent);
+  slot.innerHTML = B1Grader.renderWritingFeedbackHTML(res, `Kết quả chấm — ${test.title}`, text, test.sampleEasy, test.sampleEasyVi);
+};
+
+let practiceSpeakRec = null;
+let practiceSpeakMeta = {};
+
+window.updatePracticeSpeakText = function(testId, val) {
+  STATE.userAnswers[`speak_practice_${testId}`] = val;
+};
+
+window.togglePracticeSpeakRecord = async function(testId) {
+  if (typeof B1Grader === "undefined") return;
+  const btn = document.getElementById(`practiceSpeakBtn_${testId}`);
+  const st = document.getElementById(`practiceSpeakStatus_${testId}`);
+  const ta = document.getElementById(`practiceSpeakTa_${testId}`);
+  const audioWrap = document.getElementById(`practiceSpeakAudio_${testId}`);
+
+  if (practiceSpeakRec && practiceSpeakRec.isRecording) {
+    const payload = await practiceSpeakRec.stop();
+    practiceSpeakRec = null;
+    if (btn) { btn.classList.remove("recording"); btn.textContent = "🎤 Bắt đầu nói thử"; }
+    STATE.userAnswers[`speak_practice_${testId}`] = payload.transcript;
+    practiceSpeakMeta[testId] = {
+      transcript: payload.transcript,
+      durationSec: (practiceSpeakMeta[testId]?.durationSec || 0) + payload.durationSec,
+      confidences: [...(practiceSpeakMeta[testId]?.confidences || []), ...(payload.confidences || [])],
+      usedMic: true,
+      audioUrl: payload.audioUrl
+    };
+    if (ta) ta.value = payload.transcript;
+    if (st) st.textContent = `Đã thu ${practiceSpeakMeta[testId].durationSec}s`;
+    if (audioWrap && payload.audioUrl) {
+      audioWrap.innerHTML = `<audio controls src="${payload.audioUrl}" style="width:100%; height:34px;"></audio>`;
+    }
+    return;
+  }
+
+  stopSpeech();
+  const initial = STATE.userAnswers[`speak_practice_${testId}`] || "";
+  practiceSpeakRec = new B1Grader.SpeakingRecorder({
+    accent: STATE.accent,
+    onInterim: (fin, inter) => { if (ta) ta.value = fin + (inter ? " " + inter : ""); },
+    onFinal: fin => { STATE.userAnswers[`speak_practice_${testId}`] = fin; },
+    onStatus: msg => { if (st) st.textContent = msg; },
+    onError: err => { if (st) st.textContent = "⚠️ " + err; }
+  });
+  if (btn) { btn.classList.add("recording"); btn.textContent = "⏹ Dừng nói"; }
+  await practiceSpeakRec.start(initial);
+};
+
+window.gradePracticeSpeakingP2 = async function(testId) {
+  const test = SPEAKING_TESTS.find(t => t.id === testId);
+  const slot = document.getElementById(`practiceSpeakGrade_${testId}`);
+  if (!test || !slot || typeof B1Grader === "undefined") return;
+  slot.innerHTML = `<div class="rec-status">⏳ Đang phân tích bài nói...</div>`;
+  const idx = SPEAKING_TESTS.indexOf(test);
+  const w3 = idx >= 0 ? WRITING_PART3_TESTS[idx] : null;
+  const meta = practiceSpeakMeta[testId] || { transcript: STATE.userAnswers[`speak_practice_${testId}`] || "", durationSec: 0, confidences: [], usedMic: false };
+  meta.transcript = STATE.userAnswers[`speak_practice_${testId}`] || meta.transcript || "";
+
+  const res = await B1Grader.gradeSpeakingTest({ p1: [], p2: meta, p3: [] }, test, w3, STATE.accent);
+  const audioMap = meta.audioUrl ? { "Part 2 - Long Turn": meta.audioUrl } : {};
+  slot.innerHTML = B1Grader.renderSpeakingFeedbackHTML(res, test, audioMap);
+};

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:," />
+  <title>Thi thử B1 – 4 Kỹ Năng (Tính giờ & Chấm Nói/Viết)</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="simple.css" />
+  <link rel="stylesheet" href="exam.css" />
+</head>
+<body>
+  <header class="bar">
+    <div class="bar-inner">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <b class="logo">📝 Phòng Thi Thử B1</b>
+        <a class="skill-tab" href="index.html" style="text-decoration:none; font-size:0.86rem; padding:6px 12px; border:1px solid #e5e7eb; border-radius:8px; color:#333; font-weight:600;">← Về ôn tập</a>
+      </div>
+
+      <div id="examHeaderStatus" class="exam-bar-controls"></div>
+
+      <div class="tools">
+        <details class="audio-settings">
+          <summary>Giọng đọc</summary>
+          <div class="audio-panel">
+            <label>Giọng <select id="examAccentSelect" aria-label="Giọng vùng miền" onchange="setExamAccent(this.value)"><option value="us">Anh–Mỹ</option><option value="gb">Anh–Anh</option></select></label>
+            <label>Người đọc <select id="examVoiceSelect" aria-label="Người đọc" onchange="setExamVoiceMode(this.value)"><option value="female">Nữ</option><option value="male">Nam</option></select></label>
+            <label>Tốc độ <select id="examRateSelect" aria-label="Tốc độ" onchange="setExamSpeechRate(this.value)"><option value="0.8">Chậm</option><option value="0.9">Hơi chậm</option><option value="1" selected>Tự nhiên</option></select></label>
+            <button onclick="previewExamVoice()">▶ Nghe thử</button>
+            <small>Hội thoại tự chia giọng nam / nữ.</small>
+          </div>
+        </details>
+        <button onclick="stopExamSpeech()" aria-label="Dừng đọc">■ Dừng</button>
+      </div>
+    </div>
+  </header>
+
+  <p id="audioStatus" role="status" aria-live="polite"></p>
+  <main class="container" id="examRoot"></main>
+
+  <script src="tts_common.js"></script>
+  <script src="audio_manifest.js"></script>
+  <script src="data/listening_data.js"></script>
+  <script src="data/reading_p1_p3.js"></script>
+  <script src="data/reading_p4_p5.js"></script>
+  <script src="data/writing_data.js"></script>
+  <script src="data/speaking_data.js"></script>
+  <script src="grader.js"></script>
+  <script src="exam.js"></script>
+</body>
+</html>
