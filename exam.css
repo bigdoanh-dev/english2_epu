@@ -931,3 +931,21 @@ mark.lt-err {
     padding: 4px 8px;
   }
 }
+
+.review-opt-static {
+  cursor: default;
+  pointer-events: none;
+}
+
+.review-passages-details summary {
+  cursor: pointer;
+  font-weight: 800;
+  color: #1e3a8a;
+  font-size: 0.98rem;
+}
+
+.review-passages-details[open] summary {
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #e2e8f0;
+}

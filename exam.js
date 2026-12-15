@@ -68,6 +68,7 @@
     // Results & Review
     gradeResult: null,
     reviewFilter: "all", // all | wrong
+    reviewSkillFilter: "all", // all | listening | reading | writing
     aiFeedbacks: {},
 
     // Split-pane layout & Anti-cheat proctoring
@@ -520,7 +521,16 @@
         const valid = [b.answer, ...(b.altAnswers || [])].map(normalizeBlankAnswer);
         const ok = Boolean(normU) && valid.includes(normU);
         if (ok) p3Score++;
-        res.itemsReview.push({ skill: "listening", part: "Part 3", key, q: b, userAns: u, isCorrect: ok, qType: "blank" });
+        res.itemsReview.push({
+          skill: "listening",
+          part: "Nghe Part 3",
+          key,
+          q: b,
+          userAns: u,
+          isCorrect: ok,
+          qType: "blank",
+          audioText: buildListeningP3AudioText(l.part3)
+        });
       });
       res.listening = {
         p1: p1Score,
@@ -539,35 +549,86 @@
         const u = EXAM_STATE.answers[key] || "";
         const ok = u === q.answer;
         if (ok) p1++;
-        res.itemsReview.push({ skill: "reading", part: "Part 1 · Biển báo", key, q, userAns: u, isCorrect: ok, qType: "mcq" });
+        res.itemsReview.push({
+          skill: "reading",
+          part: "Đọc Part 1 · Biển báo",
+          key,
+          q,
+          userAns: u,
+          isCorrect: ok,
+          qType: "mcq",
+          feedbackKey: `${r.p1.id}_${q.qNum}`
+        });
       });
       r.p2.questions.forEach(q => {
         const key = `r_p2_${q.qNum}`;
         const u = EXAM_STATE.answers[key] || "";
         const ok = u === q.answer;
         if (ok) p2++;
-        res.itemsReview.push({ skill: "reading", part: "Part 2 · Ghép người", key, q, userAns: u, isCorrect: ok, qType: "match" });
+        res.itemsReview.push({
+          skill: "reading",
+          part: "Đọc Part 2 · Ghép người",
+          key,
+          q,
+          userAns: u,
+          isCorrect: ok,
+          qType: "match",
+          passages: r.p2.passages,
+          allQuestions: r.p2.questions
+        });
       });
       r.p3.questions.forEach(q => {
         const key = `r_p3_${q.qNum}`;
         const u = EXAM_STATE.answers[key] || "";
         const ok = u === q.answer;
         if (ok) p3 += 0.5; // Part 3: 10 câu = 5 điểm (0.5đ/câu)
-        res.itemsReview.push({ skill: "reading", part: "Part 3 · Đúng/Sai", key, q, userAns: u, isCorrect: ok, qType: "tf" });
+        res.itemsReview.push({
+          skill: "reading",
+          part: "Đọc Part 3 · Đúng/Sai",
+          key,
+          q,
+          userAns: u,
+          isCorrect: ok,
+          qType: "tf",
+          passage: r.p3.passage,
+          passageVi: r.p3.passageVi
+        });
       });
       r.p4.questions.forEach(q => {
         const key = `r_p4_${q.qNum}`;
         const u = EXAM_STATE.answers[key] || "";
         const ok = u === q.answer;
         if (ok) p4++;
-        res.itemsReview.push({ skill: "reading", part: "Part 4 · Đọc hiểu", key, q, userAns: u, isCorrect: ok, qType: "mcq" });
+        res.itemsReview.push({
+          skill: "reading",
+          part: "Đọc Part 4 · Đọc hiểu",
+          key,
+          q,
+          userAns: u,
+          isCorrect: ok,
+          qType: "mcq",
+          feedbackKey: `${r.p4.id}_${q.qNum}`,
+          passage: r.p4.passage,
+          passageVi: r.p4.passageVi
+        });
       });
       r.p5.questions.forEach(q => {
         const key = `r_p5_${q.qNum}`;
         const u = EXAM_STATE.answers[key] || "";
         const ok = u === q.answer;
         if (ok) p5++;
-        res.itemsReview.push({ skill: "reading", part: "Part 5 · Điền từ", key, q, userAns: u, isCorrect: ok, qType: "cloze", passage: r.p5.passage });
+        res.itemsReview.push({
+          skill: "reading",
+          part: "Đọc Part 5 · Điền từ",
+          key,
+          q,
+          userAns: u,
+          isCorrect: ok,
+          qType: "cloze",
+          feedbackKey: `${r.p5.id}_${q.qNum}`,
+          passage: r.p5.passage,
+          passageVi: r.p5.passageVi
+        });
       });
       res.reading = {
         p1,
@@ -765,6 +826,7 @@
     EXAM_STATE.prepSecondsLeft = 0;
     EXAM_STATE.gradeResult = null;
     EXAM_STATE.reviewFilter = "all";
+    EXAM_STATE.reviewSkillFilter = "all";
     EXAM_STATE.aiFeedbacks = {};
     EXAM_STATE.violationCount = 0;
     EXAM_STATE.violationLog = [];
@@ -2193,6 +2255,194 @@
     renderExam();
   };
 
+  global.setReviewSkillFilter = function (sk) {
+    EXAM_STATE.reviewSkillFilter = sk;
+    renderExam();
+  };
+
+  const REVIEW_STOPWORDS = new Set([
+    "the", "and", "for", "that", "this", "with", "from", "have", "has", "had",
+    "are", "was", "were", "will", "would", "could", "should", "they", "them",
+    "their", "there", "about", "what", "which", "when", "where", "who", "how",
+    "true", "false", "following", "statements", "according", "passage", "does",
+    "not", "paragraph", "more", "than", "into", "some", "many", "very", "also"
+  ]);
+
+  function parseReviewOption(raw) {
+    const key = typeof raw === "string" ? raw.trim().charAt(0) : raw.key;
+    const full = typeof raw === "string" ? raw.trim() : String(raw.text || "").trim();
+    let en = full;
+    let vi = "";
+    const match = full.match(/\s*\(([^()]*)\)\s*$/);
+    if (match && (VI_CHAR_RE.test(match[1]) || /^(ĐÚNG|SAI)!?$/i.test(match[1].trim()))) {
+      en = full.slice(0, match.index).trim();
+      vi = match[1].replace(/\s*-?\s*(ĐÚNG|SAI)!?$/i, "").trim();
+    }
+    return { key, en, vi };
+  }
+
+  function splitReviewSentences(passage) {
+    const normalized = String(passage || "").replace(/\r\n/g, "\n");
+    const lines = normalized.split(/\n+/).map(l => l.trim()).filter(Boolean);
+    const sentences = [];
+    for (const line of lines) {
+      const parts = line.split(/(?<=[.!?])\s+(?=[A-Z0-9"“‘•(])/);
+      for (const p of parts) {
+        const cleaned = p.trim();
+        if (cleaned) sentences.push(cleaned);
+      }
+    }
+    return sentences;
+  }
+
+  function highlightReviewFragments(sentence, rawFragments) {
+    let html = B1Grader.escapeHtml(sentence);
+    const frags = rawFragments
+      .map(f => f.trim().replace(/^[,.;:\s]+|[,.;:\s]+$/g, ""))
+      .filter(f => f.length >= 6)
+      .sort((a, b) => b.length - a.length);
+    for (const frag of frags) {
+      const escapedFrag = B1Grader.escapeHtml(frag).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const re = new RegExp(`(${escapedFrag})`, "i");
+      if (re.test(html)) {
+        html = html.replace(re, `<mark class="evidence-mark">$1</mark>`);
+        break;
+      }
+    }
+    return html;
+  }
+
+  function extractReviewEvidence(passage, q, correctEn = "") {
+    const sentences = splitReviewSentences(passage);
+    if (!sentences.length) return "";
+    const normalize = s => String(s || "").toLowerCase().replace(/[’‘`]/g, "'").replace(/[^a-z0-9'\s]/g, " ").replace(/\s+/g, " ").trim();
+
+    const quotes = [];
+    const quoteRe = /'([^']{4,})'/g;
+    let m;
+    while ((m = quoteRe.exec(String(q.explanation || ""))) !== null) {
+      quotes.push(m[1]);
+    }
+    quotes.sort((a, b) => b.length - a.length);
+
+    for (const rawQuote of quotes) {
+      const fragments = rawQuote.split(/\.{2,}|\//).map(f => normalize(f)).filter(f => f.length >= 6);
+      if (!fragments.length) continue;
+      for (const sent of sentences) {
+        const normSent = normalize(sent);
+        if (fragments.some(frag => normSent.includes(frag))) {
+          return highlightReviewFragments(sent, rawQuote.split(/\.{2,}|\//));
+        }
+      }
+    }
+
+    const qSource = `${q.text || q.question || ""} ${correctEn} ${quotes.join(" ")}`;
+    const tokens = Array.from(new Set(
+      normalize(qSource)
+        .split(/\s+/)
+        .filter(w => w.length >= 4 && !REVIEW_STOPWORDS.has(w))
+    ));
+    if (!tokens.length) return "";
+
+    let bestSent = "";
+    let bestScore = 0;
+    for (const sent of sentences) {
+      const normSent = ` ${normalize(sent)} `;
+      let score = 0;
+      for (const tok of tokens) {
+        if (normSent.includes(` ${tok} `) || normSent.includes(tok)) score++;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestSent = sent;
+      }
+    }
+    return bestScore >= 2 ? B1Grader.escapeHtml(bestSent) : "";
+  }
+
+  function extractReviewClozeSentence(passage, qNum, chosenWord = "", correctWord = "", isCorrect = true) {
+    const sentences = splitReviewSentences(passage);
+    const blankRe = new RegExp(`\\(${qNum}\\)\\s*[.…]+`);
+    const found = sentences.find(s => blankRe.test(s));
+    if (!found) return "";
+    let html = B1Grader.escapeHtml(found);
+    const replaceRe = new RegExp(`\\(${qNum}\\)\\s*[.…]+`);
+    if (chosenWord && !isCorrect) {
+      html = html.replace(
+        replaceRe,
+        `<span class="cloze-slot wrong">(${qNum}) <s class="cloze-wrong-word">${B1Grader.escapeHtml(chosenWord)}</s> <span class="cloze-right-word">${B1Grader.escapeHtml(correctWord)}</span></span>`
+      );
+    } else {
+      html = html.replace(
+        replaceRe,
+        `<span class="cloze-slot correct">(${qNum}) ${B1Grader.escapeHtml(correctWord)}</span>`
+      );
+    }
+    return html;
+  }
+
+  function renderReviewPassagesDrawer(ed) {
+    const sections = [];
+    if (ed.skills.includes("listening") && ed.listening && ed.listening.part3) {
+      const p3 = ed.listening.part3;
+      const enc = encodeURIComponent(buildListeningP3AudioText(p3)).replace(/'/g, "%27");
+      sections.push(`
+        <div style="margin-bottom:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+            <b>🎧 ${B1Grader.escapeHtml(p3.title)}</b>
+            <button type="button" class="tts-btn" onclick="speakExamReviewAudio('${enc}')">▶ Nghe toàn bài</button>
+          </div>
+          <div class="bilingual-passage">
+            <div class="passage-col"><h4>🇬🇧 Transcript (có chỗ trống)</h4>${B1Grader.escapeHtml(p3.textWithBlanks).replace(/\n/g, "<br>")}</div>
+            ${p3.translationVi ? `<div class="passage-col vi-col"><h4>🇻🇳 Dịch Tiếng Việt</h4>${p3.translationVi}</div>` : ""}
+          </div>
+        </div>
+      `);
+    }
+    if (ed.skills.includes("reading") && ed.reading) {
+      const r = ed.reading;
+      sections.push(`
+        <div style="margin-bottom:14px;">
+          <b style="display:block; margin-bottom:8px;">📖 Đọc Part 2 — ${B1Grader.escapeHtml(r.p2.title)}</b>
+          ${r.p2.passages.map(p => `
+            <div class="bilingual-passage" style="margin-bottom:8px;">
+              <div class="passage-col"><b>${B1Grader.escapeHtml(p.title)}</b><br>${B1Grader.escapeHtml(p.text)}</div>
+              <div class="passage-col vi-col"><b>🇻🇳 Tóm tắt / Dịch:</b><br>${p.textVi || ""}</div>
+            </div>
+          `).join("")}
+        </div>
+        <div style="margin-bottom:14px;">
+          <b style="display:block; margin-bottom:8px;">📖 Đọc Part 3 — ${B1Grader.escapeHtml(r.p3.title)}</b>
+          <div class="bilingual-passage">
+            <div class="passage-col"><h4>🇬🇧 Văn bản gốc</h4>${B1Grader.escapeHtml(r.p3.passage).replace(/\n/g, "<br>")}</div>
+            <div class="passage-col vi-col"><h4>🇻🇳 Dịch nghĩa</h4>${r.p3.passageVi || ""}</div>
+          </div>
+        </div>
+        <div style="margin-bottom:14px;">
+          <b style="display:block; margin-bottom:8px;">📖 Đọc Part 4 — ${B1Grader.escapeHtml(r.p4.title)}</b>
+          <div class="bilingual-passage">
+            <div class="passage-col"><h4>🇬🇧 Văn bản gốc</h4>${B1Grader.escapeHtml(r.p4.passage).replace(/\n/g, "<br>")}</div>
+            <div class="passage-col vi-col"><h4>🇻🇳 Dịch nghĩa</h4>${r.p4.passageVi || ""}</div>
+          </div>
+        </div>
+        <div>
+          <b style="display:block; margin-bottom:8px;">📖 Đọc Part 5 — ${B1Grader.escapeHtml(r.p5.title)}</b>
+          <div class="bilingual-passage">
+            <div class="passage-col"><h4>🇬🇧 Đoạn văn 10 chỗ trống</h4>${B1Grader.escapeHtml(r.p5.passage).replace(/\n/g, "<br>")}</div>
+            <div class="passage-col vi-col"><h4>🇻🇳 Dịch &amp; Đáp án</h4>${r.p5.passageVi || ""}</div>
+          </div>
+        </div>
+      `);
+    }
+    if (!sections.length) return "";
+    return `
+      <details class="card review-passages-details">
+        <summary>📚 Xem lại toàn bộ bài đọc, lời thoại &amp; bản dịch Anh - Việt của đề thi này</summary>
+        <div>${sections.join("")}</div>
+      </details>
+    `;
+  }
+
   function setupAITriggers(ed, gr) {
     if (gr.writingP2) {
       global.examAiW2Trigger = async () => {
@@ -2258,74 +2508,321 @@
   }
 
   function renderReviewObjectiveItems(items) {
-    const filtered = EXAM_STATE.reviewFilter === "wrong" ? items.filter(it => !it.isCorrect) : items;
+    let filtered = EXAM_STATE.reviewSkillFilter === "all"
+      ? items
+      : items.filter(it => it.skill === EXAM_STATE.reviewSkillFilter);
+    if (EXAM_STATE.reviewFilter === "wrong") {
+      filtered = filtered.filter(it => !it.isCorrect);
+    }
     if (!filtered.length) {
-      return `<div class="card"><p style="color:#15803d; font-weight:700;">🎉 Không có câu nào làm sai trong phần này!</p></div>`;
+      return `<div style="padding:14px; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px; color:#15803d; font-weight:700;">🎉 Không có câu nào làm sai trong bộ lọc này!</div>`;
     }
 
     return filtered.map(it => {
       const boxCls = it.isCorrect ? "question-box correct-box" : "question-box wrong-box";
+      const explainCls = it.isCorrect ? "explain-box explain-correct" : "explain-box explain-wrong";
+      const hasAnswered = Boolean((it.userAns || "").trim());
+
+      // 1. LISTENING PART 3: Điền từ
       if (it.qType === "blank") {
         const b = it.q;
+        const encFull = encodeURIComponent(it.audioText || "").replace(/'/g, "%27");
+        const slotDiff = it.isCorrect
+          ? `<span class="cloze-slot correct">${B1Grader.escapeHtml(b.answer)}</span>`
+          : (hasAnswered
+            ? `<span class="cloze-slot wrong"><s class="cloze-wrong-word">${B1Grader.escapeHtml(it.userAns)}</s> <span class="cloze-right-word">${B1Grader.escapeHtml(b.answer)}</span></span>`
+            : `<span class="cloze-slot wrong"><s class="cloze-wrong-word">Bỏ trống</s> <span class="cloze-right-word">${B1Grader.escapeHtml(b.answer)}</span></span>`);
+        const ctxHtml = B1Grader.escapeHtml(b.context).replace(/\[.*?\]/, slotDiff);
+
         return `
           <div class="${boxCls}">
-            <div style="font-weight:700;">[${it.part}] Câu ${b.qNum}: ${B1Grader.escapeHtml(b.context)}</div>
-            <div style="margin-top:6px; font-size:0.9rem;">
-              Bạn điền: <b>${B1Grader.escapeHtml(it.userAns || "(Bỏ trống)")}</b> ·
-              Đáp án đúng: <b style="color:#15803d;">${B1Grader.escapeHtml(b.answer)}</b>
-              ${b.altAnswers ? ` (hoặc ${B1Grader.escapeHtml(b.altAnswers.join(" / "))})` : ""}
+            <div class="q-header">
+              <div class="q-title-en"><span class="exam-badge" style="margin-right:6px;">${B1Grader.escapeHtml(it.part)}</span>Câu (${b.qNum}): ${ctxHtml}</div>
+              ${it.audioText ? `<button type="button" class="tts-btn" onclick="speakExamReviewAudio('${encFull}')">▶ Nghe lại bài nói</button>` : ""}
             </div>
-            <div class="explain-box"><div class="tip-line">💡 ${B1Grader.escapeHtml(b.hint || "")}</div></div>
+            <div class="${explainCls}">
+              ${it.isCorrect ? `
+                <div class="verdict-line correct">✅ Chính xác! Bạn đã điền đúng: "${B1Grader.escapeHtml(b.answer)}"</div>
+              ` : `
+                <div class="verdict-line wrong">❌ ${hasAnswered ? `Bạn điền "${B1Grader.escapeHtml(it.userAns)}" — CHƯA ĐÚNG` : "Bạn đã bỏ trống câu này"}</div>
+                <div class="wrong-diagnosis">
+                  <b>🔍 Sai ở đâu &amp; sai như thế nào:</b> ${hasAnswered
+                    ? `Từ bạn điền (<b>${B1Grader.escapeHtml(it.userAns)}</b>) chưa đúng chính tả hoặc không khớp với từ trong bài nghe là <b>${B1Grader.escapeHtml(b.answer)}</b>.`
+                    : `Bạn chưa nhập từ còn thiếu vào ô trống (${b.qNum}).`}
+                </div>
+              `}
+              <div class="correct-reason">
+                <b>✅ Đáp án chuẩn:</b> <b>${B1Grader.escapeHtml(b.answer)}</b>${b.altAnswers && b.altAnswers.length > 1 ? ` (hoặc ${B1Grader.escapeHtml(b.altAnswers.join(" / "))})` : ""}
+                <div style="margin-top:4px;">💡 <b>Giải thích / Mẹo nghe:</b> ${B1Grader.escapeHtml(b.hint || "")}</div>
+              </div>
+            </div>
           </div>
         `;
       }
 
+      // 2. WRITING PART 1: Viết lại câu
       if (it.qType === "rewrite") {
         const q = it.q;
+        const diffHtml = it.isCorrect
+          ? `<span class="cloze-slot correct">${B1Grader.escapeHtml(q.answer)}</span>`
+          : `<span class="cloze-slot wrong"><s class="cloze-wrong-word">${B1Grader.escapeHtml(hasAnswered ? it.userAns : "Bỏ trống")}</s> <span class="cloze-right-word">${B1Grader.escapeHtml(q.answer)}</span></span>`;
+
         return `
           <div class="${boxCls}">
-            <div class="q-title-en">[${it.part}] ${B1Grader.escapeHtml(q.original)}</div>
-            <div class="q-title-vi">🇻🇳 ${B1Grader.escapeHtml(q.originalVi)}</div>
-            <div style="margin:6px 0; font-weight:700;">
-              👉 ${B1Grader.escapeHtml(q.rewritePrefix)} [${B1Grader.escapeHtml(it.userAns || "...")}] ${B1Grader.escapeHtml(q.rewriteSuffix)}
+            <div class="q-header">
+              <div>
+                <div class="q-title-en"><span class="exam-badge" style="margin-right:6px;">${B1Grader.escapeHtml(it.part)}</span>${B1Grader.escapeHtml(q.original)}</div>
+                ${q.originalVi ? `<div class="q-title-vi">🇻🇳 Dịch câu gốc: ${B1Grader.escapeHtml(q.originalVi)}</div>` : ""}
+              </div>
             </div>
-            <div class="explain-box">
-              <div class="tip-line">✅ Đáp án đúng: "${B1Grader.escapeHtml(q.answer)}"</div>
-              <div>🇻🇳 ${B1Grader.escapeHtml(q.rewriteVi)}</div>
-              <div>💡 ${B1Grader.escapeHtml(q.explanation)}</div>
+            <div style="margin:8px 0; padding:10px 12px; background:#fff; border:1px solid #cbd5e1; border-radius:8px; font-weight:700; color:#1e3a8a;">
+              👉 Viết lại: ${B1Grader.escapeHtml(q.rewritePrefix)} ${diffHtml} ${B1Grader.escapeHtml(q.rewriteSuffix)}
+            </div>
+            <div class="${explainCls}">
+              ${it.isCorrect ? `
+                <div class="verdict-line correct">✅ Chính xác! Cụm từ điền đúng: "${B1Grader.escapeHtml(q.answer)}"</div>
+              ` : `
+                <div class="verdict-line wrong">❌ ${hasAnswered ? `Bạn viết "${B1Grader.escapeHtml(it.userAns)}" — CHƯA ĐÚNG` : "Bạn đã bỏ trống câu viết lại này"}</div>
+                <div class="wrong-diagnosis">
+                  <b>🔍 Sai ở đâu &amp; sai như thế nào:</b> ${hasAnswered
+                    ? `Cụm bạn viết (<b>${B1Grader.escapeHtml(it.userAns)}</b>) chưa đúng cấu trúc hoặc quá 3 từ quy định; cụm đúng để nối giữa "${B1Grader.escapeHtml(q.rewritePrefix)}" và "${B1Grader.escapeHtml(q.rewriteSuffix)}" phải là <b>${B1Grader.escapeHtml(q.answer)}</b>.`
+                    : `Bạn chưa điền cụm từ chuyển đổi (tối đa 3 từ) cho câu này.`}
+                </div>
+              `}
+              <div class="correct-reason">
+                <b>✅ Từ cần điền: "${B1Grader.escapeHtml(q.answer)}"</b> ${q.altAnswers && q.altAnswers.length > 1 ? `(Chấp nhận cả: ${B1Grader.escapeHtml(q.altAnswers.join(" / "))})` : ""}
+                <div style="color:#0f766e; font-weight:600; margin-top:4px;">🇻🇳 Dịch câu viết lại: ${B1Grader.escapeHtml(q.rewriteVi)}</div>
+                <div style="margin-top:4px;">💡 <b>Công thức:</b> ${B1Grader.escapeHtml(q.explanation)}</div>
+              </div>
             </div>
           </div>
         `;
       }
 
+      // 3. READING PART 2: Ghép người với đoạn văn A-E
+      if (it.qType === "match") {
+        const q = it.q;
+        const passages = it.passages || [];
+        const allQs = it.allQuestions || [];
+        const rightPassage = passages.find(p => p.key === q.answer);
+        const wrongPassage = hasAnswered && !it.isCorrect ? passages.find(p => p.key === it.userAns) : null;
+        const ownerQ = hasAnswered && !it.isCorrect ? allQs.find(other => other.answer === it.userAns && other.qNum !== q.qNum) : null;
+        const enc = encodeURIComponent(q.text || "").replace(/'/g, "%27");
+
+        const btns = ["A", "B", "C", "D", "E"].map(letter => {
+          let cls = "opt-btn review-opt-static";
+          if (hasAnswered) {
+            if (letter === it.userAns && it.isCorrect) cls += " selected-correct";
+            else if (letter === it.userAns && !it.isCorrect) cls += " selected-wrong";
+            else if (letter === q.answer) cls += " reveal-correct";
+          } else if (letter === q.answer) {
+            cls += " reveal-correct";
+          }
+          return `<div class="${cls}" style="justify-content:center;">Đoạn ${letter}${letter === q.answer ? " ✅" : (hasAnswered && letter === it.userAns ? " ❌" : "")}</div>`;
+        }).join("");
+
+        return `
+          <div class="${boxCls}">
+            <div class="q-header">
+              <div>
+                <div class="q-title-en"><span class="exam-badge" style="margin-right:6px;">${B1Grader.escapeHtml(it.part)}</span>${B1Grader.escapeHtml(q.text)}</div>
+                ${q.textVi ? `<div class="q-title-vi">🇻🇳 ${B1Grader.escapeHtml(q.textVi)}</div>` : ""}
+              </div>
+              <button type="button" class="tts-btn" onclick="speakExamReviewAudio('${enc}')">▶ Nghe</button>
+            </div>
+            <div class="options-grid cols-5">${btns}</div>
+            <div class="${explainCls}">
+              ${it.isCorrect ? `
+                <div class="verdict-line correct">✅ Chính xác! Đoạn ${B1Grader.escapeHtml(q.answer)}${rightPassage ? ` (${B1Grader.escapeHtml(rightPassage.title)})` : ""}</div>
+                <div class="correct-reason">
+                  <b>💡 Giải thích:</b> ${B1Grader.escapeHtml(q.explanation)}
+                  ${rightPassage && rightPassage.textVi ? `<div class="opt-vi-sub">🇻🇳 Tóm tắt đoạn ${q.answer}: ${rightPassage.textVi}</div>` : ""}
+                </div>
+              ` : `
+                <div class="verdict-line wrong">❌ ${hasAnswered ? `Bạn chọn Đoạn ${B1Grader.escapeHtml(it.userAns)}${wrongPassage ? ` (${B1Grader.escapeHtml(wrongPassage.title)})` : ""} — CHƯA ĐÚNG` : "Bạn đã bỏ trống câu này"}</div>
+                <div class="wrong-diagnosis">
+                  <b>🔍 Sai ở đâu &amp; sai như thế nào:</b> ${wrongPassage
+                    ? `Nội dung của <b>${B1Grader.escapeHtml(wrongPassage.title)}</b> là: <i>"${wrongPassage.textVi}"</i>`
+                    : "Bạn chưa chọn đoạn văn ghép cho nhân vật này."}
+                  ${ownerQ ? `<div style="margin-top:4px;">👉 Thực tế đoạn <b>${B1Grader.escapeHtml(it.userAns)}</b> khớp với <b>Người ${ownerQ.qNum}</b> (${B1Grader.escapeHtml(ownerQ.explanation)}), không khớp với nhu cầu của Người ${q.qNum} (<i>${B1Grader.escapeHtml(q.textVi)}</i>).</div>` : ""}
+                </div>
+                <div class="correct-reason">
+                  <b>✅ Đoạn đúng là ${B1Grader.escapeHtml(q.answer)}${rightPassage ? ` (${B1Grader.escapeHtml(rightPassage.title)})` : ""}:</b> ${B1Grader.escapeHtml(q.explanation)}
+                  ${rightPassage && rightPassage.textVi ? `<div class="opt-vi-sub">🇻🇳 Tóm tắt đoạn ${q.answer}: ${rightPassage.textVi}</div>` : ""}
+                </div>
+              `}
+            </div>
+          </div>
+        `;
+      }
+
+      // 4. READING PART 3: True / False
+      if (it.qType === "tf") {
+        const q = it.q;
+        const enc = encodeURIComponent(q.text || "").replace(/'/g, "%27");
+        const evHtml = it.passage ? extractReviewEvidence(it.passage, q) : "";
+        const tfBtns = [
+          { k: "T", label: "T - TRUE (Đúng với bài đọc)" },
+          { k: "F", label: "F - FALSE (Sai / Không đúng với bài đọc)" }
+        ].map(item => {
+          let cls = "opt-btn review-opt-static";
+          if (hasAnswered) {
+            if (item.k === it.userAns && it.isCorrect) cls += " selected-correct";
+            else if (item.k === it.userAns && !it.isCorrect) cls += " selected-wrong";
+            else if (item.k === q.answer) cls += " reveal-correct";
+          } else if (item.k === q.answer) {
+            cls += " reveal-correct";
+          }
+          return `<div class="${cls}"><span>${item.label}</span>${item.k === q.answer ? "<span>✅ Đúng</span>" : (hasAnswered && item.k === it.userAns ? "<span>❌ Sai</span>" : "")}</div>`;
+        }).join("");
+
+        const whyWrong = !hasAnswered
+          ? "Bạn chưa chọn T hay F cho câu nhận định này."
+          : (q.answer === "F"
+            ? `Bạn chọn <b>T (Đúng)</b>, nhưng thông tin trong câu này <b>SAI / TRÁI NGƯỢC</b> với nội dung bài đọc.`
+            : `Bạn chọn <b>F (Sai)</b>, nhưng thực tế câu này <b>HOÀN TOÀN ĐÚNG</b> với bài đọc (được diễn đạt bằng từ đồng nghĩa/cấu trúc tương đương).`);
+
+        return `
+          <div class="${boxCls}">
+            <div class="q-header">
+              <div>
+                <div class="q-title-en"><span class="exam-badge" style="margin-right:6px;">${B1Grader.escapeHtml(it.part)}</span>${B1Grader.escapeHtml(q.text)}</div>
+                ${q.textVi ? `<div class="q-title-vi">🇻🇳 ${B1Grader.escapeHtml(q.textVi)}</div>` : ""}
+              </div>
+              <button type="button" class="tts-btn" onclick="speakExamReviewAudio('${enc}')">▶ Nghe</button>
+            </div>
+            <div class="options-grid cols-3">${tfBtns}</div>
+            <div class="${explainCls}">
+              ${it.isCorrect ? `
+                <div class="verdict-line correct">✅ Chính xác! Đáp án ${q.answer === "T" ? "T (TRUE)" : "F (FALSE)"}</div>
+                <div class="correct-reason"><b>💡 Giải thích:</b> ${B1Grader.escapeHtml(q.explanation)}</div>
+              ` : `
+                <div class="verdict-line wrong">❌ ${hasAnswered ? `Bạn chọn ${it.userAns === "T" ? "T (TRUE)" : "F (FALSE)"} — CHƯA ĐÚNG` : "Bạn đã bỏ trống câu này"}</div>
+                <div class="wrong-diagnosis"><b>🔍 Sai ở đâu &amp; sai như thế nào:</b> ${whyWrong}</div>
+                <div class="correct-reason"><b>✅ Đáp án đúng là ${q.answer === "T" ? "T (TRUE)" : "F (FALSE)"}:</b> ${B1Grader.escapeHtml(q.explanation)}</div>
+              `}
+              ${evHtml ? `<div class="evidence-box"><b>📌 Dẫn chứng trong bài đọc:</b> ${evHtml}</div>` : ""}
+            </div>
+          </div>
+        `;
+      }
+
+      // 5. MCQ (Listening Part 1/2, Reading Part 1/4/5)
       const q = it.q;
-      const rightLabel = q.answer;
-      const qTitle = q.question || q.text || q.signText || `Câu ${q.qNum}`;
-      const qTitleVi = q.questionVi || q.textVi || q.signVi || "";
-      const audioSrc = q.transcript || "";
+      const isCloze = it.qType === "cloze";
+      const isCols3 = it.qType === "mcq_pic" || isCloze;
+      const parsedOpts = (q.options || []).map(parseReviewOption);
+      const userOpt = parsedOpts.find(o => o.key === it.userAns) || null;
+      const correctOpt = parsedOpts.find(o => o.key === q.answer) || parsedOpts[0];
+      const wrongReasonMap = (it.feedbackKey && typeof READING_WRONG_REASONS !== "undefined" && READING_WRONG_REASONS[it.feedbackKey]) || null;
+
+      const qTitle = isCloze ? `Chỗ trống (${q.qNum})` : (q.question || q.text || `Question ${q.qNum}`);
+      const qTitleVi = q.questionVi || q.textVi || "";
+      const audioSrc = q.transcript || q.signText || q.question || "";
       const encodedAudio = encodeURIComponent(audioSrc).replace(/'/g, "%27");
+
+      const optsHtml = parsedOpts.map(opt => {
+        let cls = "opt-btn review-opt-static";
+        if (hasAnswered) {
+          if (opt.key === it.userAns && it.isCorrect) cls += " selected-correct";
+          else if (opt.key === it.userAns && !it.isCorrect) cls += " selected-wrong";
+          else if (opt.key === q.answer) cls += " reveal-correct";
+        } else if (opt.key === q.answer) {
+          cls += " reveal-correct";
+        }
+        const badge = opt.key === q.answer ? `<span>✅ Đúng</span>` : (hasAnswered && opt.key === it.userAns && !it.isCorrect ? `<span>❌ Sai</span>` : "");
+        return `<div class="${cls}"><span>${B1Grader.escapeHtml(opt.en)}</span>${badge}</div>`;
+      }).join("");
+
+      let evidenceHtml = "";
+      if (isCloze && it.passage) {
+        const chosenWord = userOpt ? userOpt.en.replace(/^[A-D]\.\s*/, "").trim() : "";
+        const rightWord = correctOpt ? correctOpt.en.replace(/^[A-D]\.\s*/, "").trim() : q.answer;
+        const clozeSent = extractReviewClozeSentence(it.passage, q.qNum, hasAnswered ? chosenWord : "Bỏ trống", rightWord, it.isCorrect);
+        if (clozeSent) {
+          evidenceHtml = `<div class="evidence-box"><b>📌 Câu chứa chỗ trống (${q.qNum}):</b> ${clozeSent}</div>`;
+        }
+      } else if (it.passage) {
+        const ev = extractReviewEvidence(it.passage, q, correctOpt ? correctOpt.en.replace(/^[A-D]\.\s*/, "") : "");
+        if (ev) {
+          evidenceHtml = `<div class="evidence-box"><b>📌 Dẫn chứng trong bài đọc:</b> ${ev}</div>`;
+        }
+      }
+
+      let verdictBlock = "";
+      if (it.isCorrect && correctOpt) {
+        verdictBlock = `
+          <div class="verdict-line correct">✅ Chính xác! Đáp án ${B1Grader.escapeHtml(correctOpt.key)} (${B1Grader.escapeHtml(correctOpt.en)})</div>
+          <div class="correct-reason">
+            <b>💡 Giải thích:</b> ${B1Grader.escapeHtml(q.tip || q.explanation || "")}
+            ${correctOpt.vi ? `<div class="opt-vi-sub">🇻🇳 Nghĩa đáp án: ${B1Grader.escapeHtml(correctOpt.vi)}</div>` : ""}
+          </div>
+        `;
+      } else {
+        const wrongText = hasAnswered && userOpt
+          ? (wrongReasonMap && wrongReasonMap[userOpt.key]
+              ? wrongReasonMap[userOpt.key]
+              : (it.skill === "listening"
+                  ? `Phương án bạn chọn (${B1Grader.escapeHtml(userOpt.en)}) là bẫy nghe lướt / không khớp lời thoại thực tế bên dưới.`
+                  : `Phương án bạn chọn không khớp thông tin trong bài.`))
+          : "Bạn đã bỏ trống câu hỏi này (chưa chọn đáp án).";
+
+        verdictBlock = `
+          <div class="verdict-line wrong">❌ ${hasAnswered && userOpt ? `Bạn chọn ${B1Grader.escapeHtml(userOpt.key)} (${B1Grader.escapeHtml(userOpt.en)}) — CHƯA ĐÚNG` : "Bạn đã bỏ trống câu này"}</div>
+          <div class="wrong-diagnosis">
+            <b>🔍 Sai ở đâu &amp; sai như thế nào:</b> ${wrongText}
+            ${userOpt && userOpt.vi ? `<div class="opt-vi-sub">🇻🇳 Nghĩa phương án bạn chọn: ${B1Grader.escapeHtml(userOpt.vi)}</div>` : ""}
+          </div>
+          ${correctOpt ? `
+            <div class="correct-reason">
+              <b>✅ Vì sao đáp án ${B1Grader.escapeHtml(correctOpt.key)} đúng:</b> <b>${B1Grader.escapeHtml(correctOpt.en)}</b>${correctOpt.vi ? ` (${B1Grader.escapeHtml(correctOpt.vi)})` : ""}
+              <div style="margin-top:4px;">${B1Grader.escapeHtml(q.tip || q.explanation || "")}</div>
+            </div>
+          ` : ""}
+        `;
+      }
+
+      const otherWrongItems = wrongReasonMap
+        ? parsedOpts
+            .filter(o => o.key !== q.answer && (!hasAnswered || o.key !== it.userAns))
+            .map(o => `<li><b>${B1Grader.escapeHtml(o.en)}</b>: ${wrongReasonMap[o.key] || "Không khớp nội dung bài đọc."}</li>`)
+            .join("")
+        : "";
 
       return `
         <div class="${boxCls}">
           <div class="q-header">
             <div>
-              <div class="q-title-en">[${it.part}] ${B1Grader.escapeHtml(qTitle)}</div>
+              <div class="q-title-en"><span class="exam-badge" style="margin-right:6px;">${B1Grader.escapeHtml(it.part)}</span>${B1Grader.escapeHtml(qTitle)}</div>
               ${qTitleVi ? `<div class="q-title-vi">🇻🇳 ${B1Grader.escapeHtml(qTitleVi)}</div>` : ""}
             </div>
-            ${audioSrc ? `<button class="tts-btn" onclick="speakExamReviewAudio('${encodedAudio}')">▶ Nghe lại</button>` : ""}
+            ${audioSrc && !isCloze ? `<button type="button" class="tts-btn" onclick="speakExamReviewAudio('${encodedAudio}')">▶ Nghe lại</button>` : ""}
           </div>
-          ${q.image ? `<div class="q-image-wrap"><img src="${q.image}" alt="" loading="lazy" /></div>` : ""}
-          <div style="font-size:0.92rem; margin:6px 0;">
-            Bạn chọn: <b>${B1Grader.escapeHtml(it.userAns || "(Bỏ trống)")}</b> ·
-            Đáp án đúng: <b style="color:#15803d;">${B1Grader.escapeHtml(rightLabel)}</b>
-            ${it.isCorrect ? " ✅" : " ❌"}
-          </div>
-          <div class="explain-box">
-            <div class="tip-line">🎯 ${B1Grader.escapeHtml(q.tip || q.explanation || "")}</div>
+
+          ${q.image ? `<div class="q-image-wrap"><img src="${q.image}" alt="" /></div>` : ""}
+
+          ${q.signText ? `
+            <div class="transcript-box" style="margin-bottom:10px; background:#f8fafc;">
+              <div class="transcript-en"><b>📌 Nội dung biển báo / tin nhắn:</b> ${B1Grader.escapeHtml(q.signText)}</div>
+              ${q.signVi ? `<div class="transcript-vi"><b>🇻🇳 Dịch nghĩa:</b> ${B1Grader.escapeHtml(q.signVi)}</div>` : ""}
+            </div>
+          ` : ""}
+
+          <div class="options-grid ${isCols3 ? "cols-3" : ""}">${optsHtml}</div>
+
+          <div class="${explainCls}">
+            ${verdictBlock}
+            ${evidenceHtml}
+            ${otherWrongItems ? `
+              <details class="other-distractors">
+                <summary>🔎 Xem vì sao các phương án còn lại sai</summary>
+                <ul>${otherWrongItems}</ul>
+              </details>
+            ` : ""}
             ${q.transcript ? `
-              <div class="transcript-box">
-                <div class="transcript-en"><b>🎙️ Tapescript:</b>\n${B1Grader.escapeHtml(q.transcript)}</div>
-                ${q.transcriptVi ? `<div class="transcript-vi"><b>🇻🇳 Dịch:</b>\n${B1Grader.escapeHtml(q.transcriptVi)}</div>` : ""}
+              <div class="transcript-box" style="margin-top:8px;">
+                <div class="transcript-en"><b>🎙️ Lời thoại tiếng Anh (Tapescript):</b>\n${B1Grader.escapeHtml(q.transcript)}</div>
+                ${q.transcriptVi ? `<div class="transcript-vi"><b>🇻🇳 Dịch lời thoại sang Tiếng Việt:</b>\n${B1Grader.escapeHtml(q.transcriptVi)}</div>` : ""}
               </div>
             ` : ""}
           </div>
@@ -2410,18 +2907,37 @@
 
       ${gr.speaking ? B1Grader.renderSpeakingFeedbackHTML(gr.speaking, ed.speaking, audioMap, "examAiSpeak") : ""}
 
-      ${gr.objective.itemsReview.length ? `
+      ${renderReviewPassagesDrawer(ed)}
+
+      ${gr.objective.itemsReview.length ? (() => {
+        const items = gr.objective.itemsReview;
+        const skillCounts = {};
+        items.forEach(i => { skillCounts[i.skill] = (skillCounts[i.skill] || 0) + 1; });
+        const presentSkills = Object.keys(skillCounts);
+        const curSkillItems = EXAM_STATE.reviewSkillFilter === "all" ? items : items.filter(i => i.skill === EXAM_STATE.reviewSkillFilter);
+        const curWrongCount = curSkillItems.filter(i => !i.isCorrect).length;
+        return `
         <div class="card">
           <div class="review-filter-bar">
-            <h3 class="card-title">📝 Xem lại bài làm & Đáp án giải thích (${gr.objective.itemsReview.length} câu)</h3>
-            <div style="display:flex; gap:6px;">
-              <button class="sub-pill ${EXAM_STATE.reviewFilter === "all" ? "active" : ""}" onclick="setReviewFilter('all')">Tất cả (${gr.objective.itemsReview.length})</button>
-              <button class="sub-pill ${EXAM_STATE.reviewFilter === "wrong" ? "active" : ""}" onclick="setReviewFilter('wrong')">Chỉ câu sai (${gr.objective.itemsReview.filter(i => !i.isCorrect).length})</button>
+            <div>
+              <h3 class="card-title">📝 Xem lại chi tiết từng câu &amp; Giải thích lỗi sai (${curSkillItems.length} câu)</h3>
+              <div style="font-size:0.86rem; color:#475569; margin-top:2px;">Hiển thị đầy đủ lựa chọn đúng/sai, giải thích sai ở đâu &amp; dẫn chứng giống hệt chế độ ôn tập.</div>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button class="sub-pill ${EXAM_STATE.reviewFilter === "all" ? "active" : ""}" onclick="setReviewFilter('all')">Tất cả (${curSkillItems.length})</button>
+              <button class="sub-pill ${EXAM_STATE.reviewFilter === "wrong" ? "active" : ""}" onclick="setReviewFilter('wrong')">Chỉ câu sai (${curWrongCount})</button>
             </div>
           </div>
-          ${renderReviewObjectiveItems(gr.objective.itemsReview)}
+          ${presentSkills.length > 1 ? `
+            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px;">
+              <button class="sub-pill ${EXAM_STATE.reviewSkillFilter === "all" ? "active" : ""}" onclick="setReviewSkillFilter('all')">Tất cả kỹ năng (${items.length})</button>
+              ${presentSkills.map(sk => `<button class="sub-pill ${EXAM_STATE.reviewSkillFilter === sk ? "active" : ""}" onclick="setReviewSkillFilter('${sk}')">${SKILL_LABEL[sk] || sk} (${skillCounts[sk]})</button>`).join("")}
+            </div>
+          ` : ""}
+          ${renderReviewObjectiveItems(items)}
         </div>
-      ` : ""}
+      `;
+      })() : ""}
     `;
   }
 
@@ -2611,6 +3127,10 @@
     toggleFlagQuestion: global.toggleFlagQuestion,
     switchExamPart: global.switchExamPart,
     scrollToExamQuestion: global.scrollToExamQuestion,
+    gradeObjectiveParts,
+    setReviewFilter: global.setReviewFilter,
+    setReviewSkillFilter: global.setReviewSkillFilter,
+    renderReviewObjectiveItems,
     renderExam
   };
 })(window);
