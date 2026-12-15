@@ -66,3 +66,7 @@ details.card summary { cursor: pointer; font-weight: 700; }
 
 .test-picker { display:flex; align-items:center; gap:12px; font-size:.9rem; color:#555; }
 .test-picker select { padding:8px 32px 8px 12px; border:1px solid #ddd; border-radius:8px; background:white; font:inherit; color:#111; }
+.explain-box.explain-correct { background: #f0fdf4; border: 1px solid #86efac; border-left: 4px solid #16a34a; color: #14532d; }
+.explain-box.explain-wrong { background: #fef2f2; border: 1px solid #fecaca; border-left: 4px solid #dc2626; color: #7f1d1d; }
+.reading-completion-banner { background: #f9fafb; border: 1px solid #10b981; }
+.action-btn.outline.active-trans { background: #ecfdf5; color: #047857; border-color: #34d399; }

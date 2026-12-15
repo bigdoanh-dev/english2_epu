@@ -12,7 +12,9 @@ const STATE = {
   voiceMode: "female",       // female | male
   accent: "us",
   speechRate: 1,            // Nhịp tự nhiên; có thể giảm tốc trong Giọng đọc
-  showBilingual: false,      // Chỉ hiện dịch và đáp án khi cần
+  showBilingual: false,      // Chỉ hiện dịch và đáp án khi cần (Nghe/Viết/Nói)
+  readingShowTrans: {},      // { [testId]: boolean } bật/tắt dịch bài đọc
+  readingReviewAll: {},      // { [testId]: boolean } xem đáp án cả đề
   userAnswers: {}            // Lưu đáp án người dùng đã chọn để tính điểm
 };
 
@@ -69,12 +71,13 @@ async function speakText(text, gender = null, isVi = false) {
 }
 
 // Nút nghe tối giản: ▶ Nghe (giọng đang chọn) + 🇻🇳 Nghe dịch
-function renderTTSButtons(enText, viText = "") {
+function renderTTSButtons(enText, viText = "", _unused = false, readingShowVi = false) {
   const e = encodeURIComponent(enText || "").replace(/'/g, "%27");
   const v = encodeURIComponent(viText || "").replace(/'/g, "%27");
+  const canShowVi = Boolean(viText) && (STATE.currentSkill === "reading" ? Boolean(readingShowVi) : STATE.showBilingual);
   return `<div class="tts-btn-group">
     <button class="tts-btn" onclick="speakDecoded('${e}', false)">▶ Nghe</button>
-    ${viText && STATE.showBilingual ? `<button class="tts-btn tts-vi" onclick="speakDecoded('${v}', true)">🇻🇳 Dịch</button>` : ""}
+    ${canShowVi ? `<button class="tts-btn tts-vi" onclick="speakDecoded('${v}', true)">🇻🇳 Dịch</button>` : ""}
   </div>`;
 }
 
@@ -124,6 +127,8 @@ function switchSkill(skill) {
   document.querySelectorAll(".skill-tab").forEach(t => {
     t.classList.toggle("active", t.dataset.skill === skill);
   });
+  const biBtn = document.getElementById("bilingualToggleBtn");
+  if (biBtn) biBtn.style.display = (skill === "reading") ? "none" : "";
   renderMainContent();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -605,12 +610,384 @@ window.fillAllListeningPart3 = function(testId) {
   renderMainContent();
 };
 
-window.resetTestAnswers = function(prefix) {
+window.resetTestAnswers = function(prefix, readingTestId = null) {
   Object.keys(STATE.userAnswers).forEach(k => {
     if (k.startsWith(prefix)) delete STATE.userAnswers[k];
   });
+  if (readingTestId) {
+    delete STATE.readingReviewAll[readingTestId];
+  }
   renderMainContent();
 };
+
+// ==================== HELPER CHẨN ĐOÁN & CHẾ ĐỘ LUYỆN ĐỌC HIỂU ====================
+const READING_VI_CHAR_RE = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i;
+const READING_STOPWORDS = new Set([
+  "the", "and", "for", "that", "this", "with", "from", "have", "has", "had",
+  "are", "was", "were", "will", "would", "could", "should", "they", "them",
+  "their", "there", "about", "what", "which", "when", "where", "who", "how",
+  "true", "false", "following", "statements", "according", "passage", "does",
+  "not", "paragraph", "more", "than", "into", "some", "many", "very", "also"
+]);
+
+function escapeReadingHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function parseOptionText(raw) {
+  const optKey = typeof raw === "string" ? raw.trim().charAt(0) : raw.key;
+  const full = typeof raw === "string" ? raw.trim() : String(raw.text || "").trim();
+  let en = full;
+  let vi = "";
+  const match = full.match(/\s*\(([^()]*)\)\s*$/);
+  if (match && (READING_VI_CHAR_RE.test(match[1]) || /^(ĐÚNG|SAI)!?$/i.test(match[1].trim()))) {
+    en = full.slice(0, match.index).trim();
+    vi = match[1]
+      .replace(/\s*-?\s*(ĐÚNG|SAI)!?$/i, "")
+      .trim();
+  }
+  return { key: optKey, en, vi };
+}
+
+function splitPassageSentences(passage) {
+  const normalized = String(passage || "").replace(/\r\n/g, "\n");
+  const lines = normalized.split(/\n+/).map(l => l.trim()).filter(Boolean);
+  const sentences = [];
+  for (const line of lines) {
+    const parts = line.split(/(?<=[.!?])\s+(?=[A-Z0-9"“‘•(])/);
+    for (const p of parts) {
+      const cleaned = p.trim();
+      if (cleaned) sentences.push(cleaned);
+    }
+  }
+  return sentences;
+}
+
+function extractEvidenceSentence(passage, q, correctEn = "") {
+  const sentences = splitPassageSentences(passage);
+  if (!sentences.length) return "";
+  const normalize = s => String(s || "").toLowerCase().replace(/[’‘`]/g, "'").replace(/[^a-z0-9'\s]/g, " ").replace(/\s+/g, " ").trim();
+
+  // 1. Ưu tiên khớp cụm trích dẫn tiếng Anh trong explanation ('...')
+  const quotes = [];
+  const quoteRe = /'([^']{4,})'/g;
+  let m;
+  while ((m = quoteRe.exec(String(q.explanation || ""))) !== null) {
+    quotes.push(m[1]);
+  }
+  quotes.sort((a, b) => b.length - a.length);
+
+  for (const rawQuote of quotes) {
+    const fragments = rawQuote.split(/\.{2,}|\//).map(f => normalize(f)).filter(f => f.length >= 6);
+    if (!fragments.length) continue;
+    for (const sent of sentences) {
+      const normSent = normalize(sent);
+      const matched = fragments.some(frag => normSent.includes(frag));
+      if (matched) {
+        return highlightFragmentsInSentence(sent, rawQuote.split(/\.{2,}|\//));
+      }
+    }
+  }
+
+  // 2. Dự phòng: chấm điểm trùng từ khóa nội dung giữa câu hỏi + đáp án đúng với từng câu trong bài
+  const qSource = `${q.text || q.question || ""} ${correctEn} ${quotes.join(" ")}`;
+  const tokens = Array.from(new Set(
+    normalize(qSource)
+      .split(/\s+/)
+      .filter(w => w.length >= 4 && !READING_STOPWORDS.has(w))
+  ));
+  if (!tokens.length) return "";
+
+  let bestSent = "";
+  let bestScore = 0;
+  for (const sent of sentences) {
+    const normSent = ` ${normalize(sent)} `;
+    let score = 0;
+    for (const tok of tokens) {
+      if (normSent.includes(` ${tok} `) || normSent.includes(tok)) score++;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestSent = sent;
+    }
+  }
+  return bestScore >= 2 ? escapeReadingHtml(bestSent) : "";
+}
+
+function highlightFragmentsInSentence(sentence, rawFragments) {
+  let html = escapeReadingHtml(sentence);
+  const frags = rawFragments
+    .map(f => f.trim().replace(/^[,.;:\s]+|[,.;:\s]+$/g, ""))
+    .filter(f => f.length >= 6)
+    .sort((a, b) => b.length - a.length);
+  for (const frag of frags) {
+    const escapedFrag = escapeReadingHtml(frag).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(`(${escapedFrag})`, "i");
+    if (re.test(html)) {
+      html = html.replace(re, `<mark class="evidence-mark">$1</mark>`);
+      break;
+    }
+  }
+  return html;
+}
+
+function extractClozeSentence(passage, qNum, chosenWord = "", correctWord = "", isCorrect = true) {
+  const sentences = splitPassageSentences(passage);
+  const blankRe = new RegExp(`\\(${qNum}\\)\\s*[.…]+`);
+  const found = sentences.find(s => blankRe.test(s));
+  if (!found) return "";
+  let html = escapeReadingHtml(found);
+  const replaceRe = new RegExp(`\\(${qNum}\\)\\s*[.…]+`);
+  if (chosenWord && !isCorrect) {
+    html = html.replace(
+      replaceRe,
+      `<span class="cloze-slot wrong">(${qNum}) <s class="cloze-wrong-word">${escapeReadingHtml(chosenWord)}</s> <span class="cloze-right-word">${escapeReadingHtml(correctWord)}</span></span>`
+    );
+  } else {
+    html = html.replace(
+      replaceRe,
+      `<span class="cloze-slot correct">(${qNum}) ${escapeReadingHtml(correctWord)}</span>`
+    );
+  }
+  return html;
+}
+
+function renderInteractiveClozePassage(test, prefix, isReviewAll) {
+  const optMap = {};
+  test.questions.forEach(q => {
+    const opts = {};
+    q.options.forEach(raw => {
+      const p = parseOptionText(raw);
+      opts[p.key] = p.en.replace(/^[A-D]\.\s*/, "").trim();
+    });
+    optMap[q.qNum] = { answer: q.answer, opts };
+  });
+
+  return escapeReadingHtml(test.passage)
+    .replace(/\((\d+)\)\s*[.…]+/g, (full, numStr) => {
+      const qNum = Number(numStr);
+      const qInfo = optMap[qNum];
+      if (!qInfo) return full;
+      const uAns = STATE.userAnswers[prefix + qNum];
+      const rightWord = escapeReadingHtml(qInfo.opts[qInfo.answer] || qInfo.answer);
+      if (!uAns) {
+        if (isReviewAll) {
+          return `<span class="cloze-slot correct">(${qNum}) ${rightWord}</span>`;
+        }
+        return `<span class="cloze-slot">(${qNum}) ____</span>`;
+      }
+      if (uAns === qInfo.answer) {
+        return `<span class="cloze-slot correct">(${qNum}) ${rightWord}</span>`;
+      }
+      const wrongWord = escapeReadingHtml(qInfo.opts[uAns] || uAns);
+      return `<span class="cloze-slot wrong">(${qNum}) <s class="cloze-wrong-word">${wrongWord}</s> <span class="cloze-right-word">${rightWord}</span></span>`;
+    })
+    .replace(/\n/g, "<br>");
+}
+
+function maskPart5PassageVi(passageVi, prefix, isReviewAll) {
+  return String(passageVi || "").replace(/\((\d+)\.\s*[^)]+\)/g, (full, numStr) => {
+    const num = Number(numStr);
+    if (isReviewAll || Boolean(STATE.userAnswers[prefix + num])) return full;
+    return `<b>(${num}. ___)</b>`;
+  });
+}
+
+window.toggleReadingTranslation = function(testId) {
+  STATE.readingShowTrans[testId] = !STATE.readingShowTrans[testId];
+  renderMainContent();
+};
+
+window.toggleReadingReviewAll = function(testId) {
+  STATE.readingReviewAll[testId] = !STATE.readingReviewAll[testId];
+  renderMainContent();
+};
+
+window.selectReadingAnswer = function(stateKey, optKey) {
+  if (STATE.userAnswers[stateKey]) return;
+  STATE.userAnswers[stateKey] = optKey;
+  renderMainContent();
+};
+
+window.retrySingleQuestion = function(stateKey) {
+  delete STATE.userAnswers[stateKey];
+  renderMainContent();
+};
+
+function renderReadingToolbar(testId, prefix, answered, total, allowPassageTrans = true) {
+  const showTrans = Boolean(STATE.readingShowTrans[testId]);
+  const isReviewAll = Boolean(STATE.readingReviewAll[testId]);
+  return `
+    <div class="reading-toolbar">
+      ${allowPassageTrans ? `
+        <button class="action-btn outline ${showTrans ? "active-trans" : ""}" onclick="toggleReadingTranslation('${testId}')">
+          ${showTrans ? "🙈 Ẩn bản dịch bài đọc" : "📖 Hiện bản dịch bài đọc"}
+        </button>
+      ` : ``}
+      <button class="action-btn outline ${isReviewAll ? "active-trans" : ""}" onclick="toggleReadingReviewAll('${testId}')">
+        ${isReviewAll ? "🙈 Ẩn đáp án xem trước" : "👁️ Xem đáp án cả đề"}
+      </button>
+      <button class="action-btn" style="background:#dc2626;" onclick="resetTestAnswers('${prefix}', '${testId}')">🔄 Làm lại đề này</button>
+    </div>
+  `;
+}
+
+function renderReadingCompletionBanner(test, prefix, correct, answered, total) {
+  if (answered < total) return "";
+  return `
+    <div class="reading-completion-banner">
+      <div>
+        <div style="font-weight:800; color:#065f46; font-size:1rem;">🎉 Hoàn thành đề: Đúng ${correct}/${total} câu!</div>
+        ${test.quickKey ? `<div style="font-size:0.88rem; color:#047857; margin-top:4px;">⚡ Mã nhớ nhanh: <b>${test.quickKey}</b></div>` : ``}
+      </div>
+      <button class="action-btn" onclick="resetTestAnswers('${prefix}', '${test.id}')">🔁 Làm lại để ôn tập</button>
+    </div>
+  `;
+}
+
+function renderReadingMCQBox(stateKey, feedbackKey, q, options = {}) {
+  const {
+    passage = "",
+    isPictureCols = false,
+    isReviewAll = false,
+    isCloze = false
+  } = options;
+
+  const userAns = STATE.userAnswers[stateKey];
+  const isAnswered = Boolean(userAns);
+  const isCorrect = userAns === q.answer;
+  const showFeedback = isAnswered || isReviewAll;
+  const boxClass = isAnswered
+    ? (isCorrect ? "question-box correct-box" : "question-box wrong-box")
+    : "question-box";
+
+  const parsedOpts = q.options.map(parseOptionText);
+  const userOpt = parsedOpts.find(o => o.key === userAns) || null;
+  const correctOpt = parsedOpts.find(o => o.key === q.answer) || parsedOpts[0];
+  const wrongReasonMap = (typeof READING_WRONG_REASONS !== "undefined" && READING_WRONG_REASONS[feedbackKey]) || {};
+
+  const optsHtml = parsedOpts.map(opt => {
+    let btnClass = "opt-btn";
+    if (isAnswered) {
+      if (opt.key === userAns && isCorrect) btnClass += " selected-correct";
+      else if (opt.key === userAns && !isCorrect) btnClass += " selected-wrong";
+      else if (opt.key === q.answer) btnClass += " reveal-correct";
+    } else if (isReviewAll && opt.key === q.answer) {
+      btnClass += " reveal-correct";
+    }
+    return `
+      <button class="${btnClass}" onclick="selectReadingAnswer('${stateKey}', '${opt.key}')">
+        <span>${opt.en}</span>
+        ${showFeedback && opt.key === q.answer ? `<span>✅ Đúng</span>` : (isAnswered && opt.key === userAns && !isCorrect ? `<span>❌ Sai</span>` : ``)}
+      </button>
+    `;
+  }).join("");
+
+  let feedbackHtml = "";
+  if (showFeedback) {
+    const explainClass = isAnswered
+      ? (isCorrect ? "explain-box explain-correct" : "explain-box explain-wrong")
+      : "explain-box";
+
+    let evidenceHtml = "";
+    if (isCloze && passage) {
+      const chosenWord = userOpt ? userOpt.en.replace(/^[A-D]\.\s*/, "").trim() : "";
+      const rightWord = correctOpt ? correctOpt.en.replace(/^[A-D]\.\s*/, "").trim() : q.answer;
+      const clozeSent = extractClozeSentence(passage, q.qNum, chosenWord, rightWord, !isAnswered || isCorrect);
+      if (clozeSent) {
+        evidenceHtml = `<div class="evidence-box"><b>📌 Câu chứa chỗ trống (${q.qNum}):</b> ${clozeSent}</div>`;
+      }
+    } else if (passage) {
+      const evSent = extractEvidenceSentence(passage, q, correctOpt ? correctOpt.en.replace(/^[A-D]\.\s*/, "") : "");
+      if (evSent) {
+        evidenceHtml = `<div class="evidence-box"><b>📌 Dẫn chứng trong bài đọc:</b> ${evSent}</div>`;
+      }
+    }
+
+    const otherWrongItems = parsedOpts
+      .filter(o => o.key !== q.answer && (!isAnswered || o.key !== userAns))
+      .map(o => {
+        const reason = wrongReasonMap[o.key] || "Không khớp nội dung bài đọc.";
+        return `<li><b>${o.en}</b>: ${reason}</li>`;
+      }).join("");
+
+    let verdictBlock = "";
+    if (isAnswered && !isCorrect && userOpt) {
+      const wrongReason = wrongReasonMap[userOpt.key] || "Phương án bạn chọn không khớp thông tin trong bài.";
+      verdictBlock = `
+        <div class="verdict-line wrong">❌ Bạn chọn ${userOpt.key} (${userOpt.en}) — CHƯA ĐÚNG</div>
+        <div class="wrong-diagnosis">
+          <b>🔍 Sai ở đâu &amp; sai như thế nào:</b> ${wrongReason}
+          ${userOpt.vi ? `<div class="opt-vi-sub">🇻🇳 Nghĩa phương án bạn chọn: ${userOpt.vi}</div>` : ``}
+        </div>
+        <div class="correct-reason">
+          <b>✅ Vì sao đáp án ${correctOpt.key} đúng:</b> <b>${correctOpt.en}</b>${correctOpt.vi ? ` (${correctOpt.vi})` : ``}
+          <div style="margin-top:4px;">${q.explanation || ""}</div>
+        </div>
+      `;
+    } else if (isAnswered && isCorrect) {
+      verdictBlock = `
+        <div class="verdict-line correct">✅ Chính xác! Đáp án ${correctOpt.key} (${correctOpt.en})</div>
+        <div class="correct-reason">
+          <b>💡 Giải thích:</b> ${q.explanation || ""}
+          ${correctOpt.vi ? `<div class="opt-vi-sub">🇻🇳 Nghĩa đáp án: ${correctOpt.vi}</div>` : ``}
+        </div>
+      `;
+    } else {
+      verdictBlock = `
+        <div class="correct-reason">
+          <b>🎯 Đáp án đúng: ${correctOpt.key}</b> — ${correctOpt.en}${correctOpt.vi ? ` (${correctOpt.vi})` : ``}
+          <div style="margin-top:4px;">${q.explanation || ""}</div>
+        </div>
+      `;
+    }
+
+    feedbackHtml = `
+      <div class="${explainClass}">
+        ${verdictBlock}
+        ${evidenceHtml}
+        ${otherWrongItems ? `
+          <details class="other-distractors">
+            <summary>🔎 Xem vì sao các phương án còn lại sai</summary>
+            <ul>${otherWrongItems}</ul>
+          </details>
+        ` : ``}
+        ${isAnswered && !isCorrect ? `<button class="retry-q-btn" onclick="retrySingleQuestion('${stateKey}')">↺ Làm lại câu này</button>` : ``}
+      </div>
+    `;
+  }
+
+  const audioSource = q.signText || q.question || "";
+  const audioVi = q.signVi || q.questionVi || "";
+
+  return `
+    <div class="${boxClass}">
+      <div class="q-header">
+        <div>
+          <div class="q-title-en">${q.question || `Question ${q.qNum}`}</div>
+          ${showFeedback && q.questionVi ? `<div class="q-title-vi">🇻🇳 ${q.questionVi}</div>` : ``}
+        </div>
+        ${q.noAudio ? "" : renderTTSButtons(audioSource, audioVi, false, showFeedback)}
+      </div>
+
+      ${q.signText ? `
+        <div class="transcript-box" style="margin-bottom:10px; background:#f8fafc;">
+          <div class="transcript-en"><b>📌 Nội dung biển báo/tin nhắn:</b> ${q.signText}</div>
+          ${showFeedback && q.signVi ? `<div class="transcript-vi"><b>🇻🇳 Dịch nghĩa:</b> ${q.signVi}</div>` : ``}
+        </div>
+      ` : ``}
+
+      <div class="options-grid ${isPictureCols ? "cols-3" : ""}">
+        ${optsHtml}
+      </div>
+
+      ${feedbackHtml}
+    </div>
+  `;
+}
 
 // ==================== 3. KỸ NĂNG ĐỌC (READING B1 - 5 PHẦN) ====================
 window.selectReadingPart = function(part) {
@@ -690,19 +1067,27 @@ function renderTestSelectorPills(testsArray) {
 function renderReadingPart1() {
   const test = READING_PART1_TESTS[STATE.readingTestIdx] || READING_PART1_TESTS[0];
   const prefix = `read_p1_${test.id}_`;
+  const isReviewAll = Boolean(STATE.readingReviewAll[test.id]);
   let correct = 0, answered = 0;
   test.questions.forEach(q => {
     const u = STATE.userAnswers[prefix + q.qNum];
     if (u) { answered++; if (u === q.answer) correct++; }
   });
 
-  const qHtml = test.questions.map(q => renderMCQQuestionBox(prefix + q.qNum, q, false)).join("");
+  const qHtml = test.questions.map(q => renderReadingMCQBox(prefix + q.qNum, `${test.id}_${q.qNum}`, q, {
+    isReviewAll
+  })).join("");
+
   return `
     ${renderTestSelectorPills(READING_PART1_TESTS)}
     <div class="score-banner">
-      <div class="score-text">📖 ${test.title}: Đúng ${correct} / 5 câu (Đã làm: ${answered}/5)</div>
-      <button class="action-btn" style="background:#dc2626;" onclick="resetTestAnswers('${prefix}')">🔄 Làm lại đề này</button>
+      <div>
+        <div class="score-text">📖 ${test.title}: Đúng ${correct} / 5 câu (Đã làm: ${answered}/5)</div>
+        <div style="font-size:0.86rem; color:#475569; margin-top:2px;">Chọn A, B hoặc C để chấm ngay và xem chi tiết câu sai ở đâu.</div>
+      </div>
+      ${renderReadingToolbar(test.id, prefix, answered, 5, false)}
     </div>
+    ${renderReadingCompletionBanner(test, prefix, correct, answered, 5)}
     <div class="card">${qHtml}</div>
   `;
 }
@@ -710,6 +1095,8 @@ function renderReadingPart1() {
 function renderReadingPart2() {
   const test = READING_PART2_TESTS[STATE.readingTestIdx] || READING_PART2_TESTS[0];
   const prefix = `read_p2_${test.id}_`;
+  const showTrans = Boolean(STATE.readingShowTrans[test.id]);
+  const isReviewAll = Boolean(STATE.readingReviewAll[test.id]);
   let correct = 0, answered = 0;
   test.questions.forEach(q => {
     const u = STATE.userAnswers[prefix + q.qNum];
@@ -720,10 +1107,10 @@ function renderReadingPart2() {
     <div class="question-box" style="background:#fff; border-left:4px solid var(--primary);">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
         <b style="color:var(--primary-dark); font-size:1.02rem;">${p.title}</b>
-        ${renderTTSButtons(p.text, p.textVi, false)}
+        ${renderTTSButtons(p.text, p.textVi, false, showTrans)}
       </div>
       <div style="font-size:0.93rem; margin-bottom:6px;">${p.text}</div>
-      ${STATE.showBilingual ? `<div style="font-size:0.9rem; color:#0f766e; background:#f0fdf4; padding:8px 10px; border-radius:8px;">🇻🇳 <b>Dịch:</b> ${p.textVi}</div>` : ``}
+      ${showTrans ? `<div style="font-size:0.9rem; color:#0f766e; background:#f0fdf4; padding:8px 10px; border-radius:8px;">🇻🇳 <b>Dịch:</b> ${p.textVi}</div>` : ``}
     </div>
   `).join("");
 
@@ -732,6 +1119,7 @@ function renderReadingPart2() {
     const uAns = STATE.userAnswers[key];
     const isAnswered = Boolean(uAns);
     const isCorrect = uAns === q.answer;
+    const showFeedback = isAnswered || isReviewAll;
     const boxClass = isAnswered ? (isCorrect ? "question-box correct-box" : "question-box wrong-box") : "question-box";
 
     const btns = ["A", "B", "C", "D", "E"].map(letter => {
@@ -740,25 +1128,69 @@ function renderReadingPart2() {
         if (letter === uAns && isCorrect) c += " selected-correct";
         else if (letter === uAns && !isCorrect) c += " selected-wrong";
         else if (letter === q.answer) c += " reveal-correct";
+      } else if (isReviewAll && letter === q.answer) {
+        c += " reveal-correct";
       }
-      return `<button class="${c}" style="justify-content:center;" onclick="selectMCQAnswer('${key}', '${letter}')">Ghép đoạn ${letter}</button>`;
+      return `<button class="${c}" style="justify-content:center;" onclick="selectReadingAnswer('${key}', '${letter}')">Ghép đoạn ${letter}</button>`;
     }).join("");
+
+    let feedbackHtml = "";
+    if (showFeedback) {
+      const explainClass = isAnswered
+        ? (isCorrect ? "explain-box explain-correct" : "explain-box explain-wrong")
+        : "explain-box";
+      const rightPassage = test.passages.find(p => p.key === q.answer);
+      const wrongPassage = isAnswered && !isCorrect ? test.passages.find(p => p.key === uAns) : null;
+      const ownerQ = isAnswered && !isCorrect ? test.questions.find(other => other.answer === uAns && other.qNum !== q.qNum) : null;
+
+      let detailHtml = "";
+      if (isAnswered && !isCorrect && wrongPassage) {
+        detailHtml = `
+          <div class="verdict-line wrong">❌ Bạn chọn Đoạn ${uAns} (${wrongPassage.title}) — CHƯA ĐÚNG</div>
+          <div class="wrong-diagnosis">
+            <b>🔍 Sai ở đâu &amp; sai như thế nào:</b> Nội dung của <b>${wrongPassage.title}</b> là: <i>"${wrongPassage.textVi}"</i>
+            ${ownerQ ? `<div style="margin-top:4px;">👉 Thực tế đoạn <b>${uAns}</b> khớp với <b>Người ${ownerQ.qNum}</b> (${ownerQ.explanation}), không khớp với nhu cầu của Người ${q.qNum} (<i>${q.textVi}</i>).</div>` : ``}
+          </div>
+          <div class="correct-reason">
+            <b>✅ Đoạn đúng là ${q.answer}${rightPassage ? ` (${rightPassage.title})` : ""}:</b> ${q.explanation}
+            ${rightPassage ? `<div class="opt-vi-sub">🇻🇳 Tóm tắt đoạn ${q.answer}: ${rightPassage.textVi}</div>` : ``}
+          </div>
+        `;
+      } else if (isAnswered && isCorrect) {
+        detailHtml = `
+          <div class="verdict-line correct">✅ Chính xác! Đoạn ${q.answer}${rightPassage ? ` (${rightPassage.title})` : ""}</div>
+          <div class="correct-reason">
+            <b>💡 Giải thích:</b> ${q.explanation}
+            ${rightPassage ? `<div class="opt-vi-sub">🇻🇳 Tóm tắt đoạn ${q.answer}: ${rightPassage.textVi}</div>` : ``}
+          </div>
+        `;
+      } else {
+        detailHtml = `
+          <div class="correct-reason">
+            <b>🎯 Đáp án đúng: Đoạn ${q.answer}${rightPassage ? ` (${rightPassage.title})` : ""}</b> — ${q.explanation}
+          </div>
+        `;
+      }
+
+      feedbackHtml = `
+        <div class="${explainClass}">
+          ${detailHtml}
+          ${isAnswered && !isCorrect ? `<button class="retry-q-btn" onclick="retrySingleQuestion('${key}')">↺ Làm lại câu này</button>` : ``}
+        </div>
+      `;
+    }
 
     return `
       <div class="${boxClass}">
         <div class="q-header">
           <div>
             <div class="q-title-en">${q.text}</div>
-            ${(STATE.showBilingual || isAnswered) ? `<div class="q-title-vi">🇻🇳 ${q.textVi}</div>` : ``}
+            ${showFeedback ? `<div class="q-title-vi">🇻🇳 ${q.textVi}</div>` : ``}
           </div>
-          ${renderTTSButtons(q.text, q.textVi, false)}
+          ${renderTTSButtons(q.text, q.textVi, false, showFeedback)}
         </div>
         <div class="options-grid cols-5">${btns}</div>
-        ${(STATE.showBilingual || isAnswered) ? `
-          <div class="explain-box">
-            <div class="tip-line">🎯 Đáp án đúng: Đoạn ${q.answer} — ${q.explanation}</div>
-          </div>
-        ` : ``}
+        ${feedbackHtml}
       </div>
     `;
   }).join("");
@@ -770,8 +1202,9 @@ function renderReadingPart2() {
         <div class="score-text">📖 ${test.title}: Đúng ${correct} / 5 câu (Đã làm: ${answered}/5)</div>
         <div style="font-size:0.88rem; color:#047857;">${test.topicVi}</div>
       </div>
-      <button class="action-btn" style="background:#dc2626;" onclick="resetTestAnswers('${prefix}')">🔄 Làm lại đề này</button>
+      ${renderReadingToolbar(test.id, prefix, answered, 5, true)}
     </div>
+    ${renderReadingCompletionBanner(test, prefix, correct, answered, 5)}
     <div class="card">
       <div class="card-header"><h3 class="card-title">5 ĐOẠN VĂN LỰA CHỌN (A - E)</h3></div>
       ${passagesHtml}
@@ -786,6 +1219,8 @@ function renderReadingPart2() {
 function renderReadingPart3() {
   const test = READING_PART3_TESTS[STATE.readingTestIdx] || READING_PART3_TESTS[0];
   const prefix = `read_p3_${test.id}_`;
+  const showTrans = Boolean(STATE.readingShowTrans[test.id]);
+  const isReviewAll = Boolean(STATE.readingReviewAll[test.id]);
   let correct = 0, answered = 0;
   test.questions.forEach(q => {
     const u = STATE.userAnswers[prefix + q.qNum];
@@ -797,6 +1232,7 @@ function renderReadingPart3() {
     const uAns = STATE.userAnswers[key];
     const isAnswered = Boolean(uAns);
     const isCorrect = uAns === q.answer;
+    const showFeedback = isAnswered || isReviewAll;
     const boxClass = isAnswered ? (isCorrect ? "question-box correct-box" : "question-box wrong-box") : "question-box";
 
     const btns = [
@@ -808,47 +1244,90 @@ function renderReadingPart3() {
         if (item.k === uAns && isCorrect) c += " selected-correct";
         else if (item.k === uAns && !isCorrect) c += " selected-wrong";
         else if (item.k === q.answer) c += " reveal-correct";
+      } else if (isReviewAll && item.k === q.answer) {
+        c += " reveal-correct";
       }
-      return `<button class="${c}" onclick="selectMCQAnswer('${key}', '${item.k}')"><span>${item.label}</span></button>`;
+      return `<button class="${c}" onclick="selectReadingAnswer('${key}', '${item.k}')"><span>${item.label}</span></button>`;
     }).join("");
+
+    let feedbackHtml = "";
+    if (showFeedback) {
+      const explainClass = isAnswered
+        ? (isCorrect ? "explain-box explain-correct" : "explain-box explain-wrong")
+        : "explain-box";
+      const evidenceSent = extractEvidenceSentence(test.passage, q);
+      let detailHtml = "";
+      if (isAnswered && !isCorrect) {
+        const whyWrong = q.answer === "F"
+          ? `Bạn chọn <b>T (Đúng)</b>, nhưng thông tin trong câu này <b>SAI / TRÁI NGƯỢC</b> với nội dung bài đọc.`
+          : `Bạn chọn <b>F (Sai)</b>, nhưng thực tế câu này <b>HOÀN TOÀN ĐÚNG</b> với bài đọc (được diễn đạt lại bằng từ đồng nghĩa/cấu trúc tương đương).`;
+        detailHtml = `
+          <div class="verdict-line wrong">❌ Bạn chọn ${uAns === "T" ? "T (TRUE)" : "F (FALSE)"} — CHƯA ĐÚNG</div>
+          <div class="wrong-diagnosis"><b>🔍 Sai ở đâu &amp; sai như thế nào:</b> ${whyWrong}</div>
+          <div class="correct-reason"><b>✅ Đáp án đúng là ${q.answer === "T" ? "T (TRUE)" : "F (FALSE)"}:</b> ${q.explanation}</div>
+        `;
+      } else if (isAnswered && isCorrect) {
+        detailHtml = `
+          <div class="verdict-line correct">✅ Chính xác! Đáp án ${q.answer === "T" ? "T (TRUE)" : "F (FALSE)"}</div>
+          <div class="correct-reason"><b>💡 Giải thích:</b> ${q.explanation}</div>
+        `;
+      } else {
+        detailHtml = `
+          <div class="correct-reason"><b>🎯 Đáp án: ${q.answer === "T" ? "T (TRUE)" : "F (FALSE)"}</b> — ${q.explanation}</div>
+        `;
+      }
+
+      feedbackHtml = `
+        <div class="${explainClass}">
+          ${detailHtml}
+          ${evidenceSent ? `<div class="evidence-box"><b>📌 Dẫn chứng trong bài đọc:</b> ${evidenceSent}</div>` : ``}
+          ${isAnswered && !isCorrect ? `<button class="retry-q-btn" onclick="retrySingleQuestion('${key}')">↺ Làm lại câu này</button>` : ``}
+        </div>
+      `;
+    }
 
     return `
       <div class="${boxClass}">
         <div class="q-header">
           <div>
             <div class="q-title-en">${q.text}</div>
-            ${(STATE.showBilingual || isAnswered) ? `<div class="q-title-vi">🇻🇳 ${q.textVi}</div>` : ``}
+            ${showFeedback ? `<div class="q-title-vi">🇻🇳 ${q.textVi}</div>` : ``}
           </div>
-          ${renderTTSButtons(q.text, q.textVi, false)}
+          ${renderTTSButtons(q.text, q.textVi, false, showFeedback)}
         </div>
         <div class="options-grid cols-3">${btns}</div>
-        ${(STATE.showBilingual || isAnswered) ? `
-          <div class="explain-box">
-            <div class="tip-line">🎯 Đáp án: ${q.answer === 'T' ? 'T (ĐÚNG)' : 'F (SAI)'} — ${q.explanation}</div>
-          </div>
-        ` : ``}
+        ${feedbackHtml}
       </div>
     `;
   }).join("");
+
+  const passageContainer = showTrans ? `
+    <div class="bilingual-passage">
+      <div class="passage-col"><h4>🇬🇧 Văn bản gốc Tiếng Anh</h4>${test.passage}</div>
+      <div class="passage-col vi-col"><h4>🇻🇳 Tóm tắt &amp; Dịch nghĩa Tiếng Việt</h4>${test.passageVi}</div>
+    </div>
+  ` : `
+    <div class="reading-passage-single">
+      <div class="passage-col"><h4>🇬🇧 Bài đọc Tiếng Anh (Đọc kỹ trước khi chọn T/F)</h4>${test.passage}</div>
+    </div>
+  `;
 
   return `
     ${renderTestSelectorPills(READING_PART3_TESTS)}
     <div class="score-banner">
       <div>
         <div class="score-text">📖 ${test.title}: Đúng ${correct} / 10 câu (Đã làm: ${answered}/10)</div>
-        ${STATE.showBilingual ? `<div style="font-size:0.86rem; color:#047857;">⚡ Mã nhớ nhanh: <b>${test.quickKey}</b></div>` : ``}
+        <div style="font-size:0.86rem; color:#475569; margin-top:2px;">Đọc đoạn văn gốc bên dưới rồi chọn T hoặc F cho từng câu để xem dẫn chứng &amp; giải thích.</div>
       </div>
-      <button class="action-btn" style="background:#dc2626;" onclick="resetTestAnswers('${prefix}')">🔄 Làm lại đề này</button>
+      ${renderReadingToolbar(test.id, prefix, answered, 10, true)}
     </div>
+    ${renderReadingCompletionBanner(test, prefix, correct, answered, 10)}
     <div class="card">
       <div class="card-header">
-        <h3 class="card-title">BÀI ĐỌC SONG NGỮ ANH - VIỆT</h3>
-        ${renderTTSButtons(test.passage, test.passageVi, false)}
+        <h3 class="card-title">BÀI ĐỌC ĐÚNG / SAI (TRUE / FALSE)</h3>
+        ${renderTTSButtons(test.passage, test.passageVi, false, showTrans)}
       </div>
-      <div class="bilingual-passage">
-        <div class="passage-col"><h4>🇬🇧 Văn bản gốc Tiếng Anh</h4>${test.passage}</div>
-        ${STATE.showBilingual ? `<div class="passage-col vi-col"><h4>🇻🇳 Tóm tắt & Dịch nghĩa Tiếng Việt</h4>${test.passageVi}</div>` : `<div class="passage-col">Đang ẩn bản dịch Tiếng Việt</div>`}
-      </div>
+      ${passageContainer}
       <h3 class="card-title" style="margin-bottom:12px;">10 CÂU HỎI ĐÚNG / SAI (TRUE / FALSE)</h3>
       ${qHtml}
     </div>
@@ -858,32 +1337,46 @@ function renderReadingPart3() {
 function renderReadingPart4() {
   const test = READING_PART4_TESTS[STATE.readingTestIdx] || READING_PART4_TESTS[0];
   const prefix = `read_p4_${test.id}_`;
+  const showTrans = Boolean(STATE.readingShowTrans[test.id]);
+  const isReviewAll = Boolean(STATE.readingReviewAll[test.id]);
   let correct = 0, answered = 0;
   test.questions.forEach(q => {
     const u = STATE.userAnswers[prefix + q.qNum];
     if (u) { answered++; if (u === q.answer) correct++; }
   });
 
-  const qHtml = test.questions.map(q => renderMCQQuestionBox(prefix + q.qNum, q, false)).join("");
+  const qHtml = test.questions.map(q => renderReadingMCQBox(prefix + q.qNum, `${test.id}_${q.qNum}`, q, {
+    passage: test.passage,
+    isReviewAll
+  })).join("");
+
+  const passageContainer = showTrans ? `
+    <div class="bilingual-passage">
+      <div class="passage-col"><h4>🇬🇧 Văn bản Tiếng Anh</h4>${test.passage}</div>
+      <div class="passage-col vi-col"><h4>🇻🇳 Bản dịch &amp; Ý chính Tiếng Việt</h4>${test.passageVi}</div>
+    </div>
+  ` : `
+    <div class="reading-passage-single">
+      <div class="passage-col"><h4>🇬🇧 Văn bản Tiếng Anh</h4>${test.passage}</div>
+    </div>
+  `;
 
   return `
     ${renderTestSelectorPills(READING_PART4_TESTS)}
     <div class="score-banner">
       <div>
         <div class="score-text">📖 ${test.title}: Đúng ${correct} / 5 câu (Đã làm: ${answered}/5)</div>
-        ${STATE.showBilingual ? `<div style="font-size:0.86rem; color:#047857;">⚡ Mã nhớ nhanh: <b>${test.quickKey}</b></div>` : ``}
+        <div style="font-size:0.86rem; color:#475569; margin-top:2px;">Chọn đáp án A, B, C hoặc D để kiểm tra ngay kèm dẫn chứng &amp; lý do sai.</div>
       </div>
-      <button class="action-btn" style="background:#dc2626;" onclick="resetTestAnswers('${prefix}')">🔄 Làm lại đề này</button>
+      ${renderReadingToolbar(test.id, prefix, answered, 5, true)}
     </div>
+    ${renderReadingCompletionBanner(test, prefix, correct, answered, 5)}
     <div class="card">
       <div class="card-header">
-        <h3 class="card-title">BÀI ĐỌC SONG NGỮ ANH - VIỆT</h3>
-        ${renderTTSButtons(test.passage, test.passageVi, false)}
+        <h3 class="card-title">BÀI ĐỌC HIỂU (5 CÂU TRẮC NGHIỆM)</h3>
+        ${renderTTSButtons(test.passage, test.passageVi, false, showTrans)}
       </div>
-      <div class="bilingual-passage">
-        <div class="passage-col"><h4>🇬🇧 Văn bản Tiếng Anh</h4>${test.passage}</div>
-        ${STATE.showBilingual ? `<div class="passage-col vi-col"><h4>🇻🇳 Bản dịch & Ý chính Tiếng Việt</h4>${test.passageVi}</div>` : `<div class="passage-col">Đang ẩn bản dịch Tiếng Việt</div>`}
-      </div>
+      ${passageContainer}
       <h3 class="card-title" style="margin-bottom:12px;">5 CÂU HỎI TRẮC NGHIỆM (A, B, C, D)</h3>
       ${qHtml}
     </div>
@@ -893,39 +1386,58 @@ function renderReadingPart4() {
 function renderReadingPart5() {
   const test = READING_PART5_TESTS[STATE.readingTestIdx] || READING_PART5_TESTS[0];
   const prefix = `read_p5_${test.id}_`;
+  const showTrans = Boolean(STATE.readingShowTrans[test.id]);
+  const isReviewAll = Boolean(STATE.readingReviewAll[test.id]);
   let correct = 0, answered = 0;
   test.questions.forEach(q => {
     const u = STATE.userAnswers[prefix + q.qNum];
     if (u) { answered++; if (u === q.answer) correct++; }
   });
 
-  const qHtml = test.questions.map(q => renderMCQQuestionBox(prefix + q.qNum, {
+  const qHtml = test.questions.map(q => renderReadingMCQBox(prefix + q.qNum, `${test.id}_${q.qNum}`, {
     qNum: q.qNum,
-    question: `Chỗ trống ${q.qNum}`,
+    question: `Chỗ trống (${q.qNum})`,
     noAudio: true,
     options: q.options,
     answer: q.answer,
     explanation: q.explanation
-  }, true)).join("");
+  }, {
+    passage: test.passage,
+    isPictureCols: true,
+    isReviewAll,
+    isCloze: true
+  })).join("");
+
+  const interactiveEn = renderInteractiveClozePassage(test, prefix, isReviewAll);
+  const safeVi = maskPart5PassageVi(test.passageVi, prefix, isReviewAll);
+
+  const passageContainer = showTrans ? `
+    <div class="bilingual-passage">
+      <div class="passage-col"><h4>🇬🇧 Đoạn văn có 10 chỗ trống</h4>${interactiveEn}</div>
+      <div class="passage-col vi-col"><h4>🇻🇳 Dịch nghĩa (ẩn đáp án câu chưa làm)</h4>${safeVi}</div>
+    </div>
+  ` : `
+    <div class="reading-passage-single">
+      <div class="passage-col"><h4>🇬🇧 Đoạn văn có 10 chỗ trống (Tự điền vào ô khi bạn chọn)</h4>${interactiveEn}</div>
+    </div>
+  `;
 
   return `
     ${renderTestSelectorPills(READING_PART5_TESTS)}
     <div class="score-banner">
       <div>
         <div class="score-text">🔥 ${test.title}: Đúng ${correct} / 10 câu (Đã làm: ${answered}/10 - Chiếm 10 điểm!)</div>
-        ${STATE.showBilingual ? `<div style="font-size:0.86rem; color:#047857;">⚡ Mã thuộc lòng 10 câu: <b>${test.quickKey}</b></div>` : ``}
+        <div style="font-size:0.86rem; color:#475569; margin-top:2px;">Chọn từ đúng cho từng ô trống (1–10) để xem giải thích ngữ pháp &amp; lỗi sai cụ thể.</div>
       </div>
-      <button class="action-btn" style="background:#dc2626;" onclick="resetTestAnswers('${prefix}')">🔄 Làm lại đề này</button>
+      ${renderReadingToolbar(test.id, prefix, answered, 10, true)}
     </div>
+    ${renderReadingCompletionBanner(test, prefix, correct, answered, 10)}
     <div class="card">
       <div class="card-header">
         <h3 class="card-title">ĐOẠN VĂN ĐIỀN TỪ (CLOZE TEST 1 - 10)</h3>
-        ${renderTTSButtons(test.passage, test.passageVi, false)}
+        ${renderTTSButtons(test.passage, test.passageVi, false, showTrans)}
       </div>
-      <div class="bilingual-passage">
-        <div class="passage-col"><h4>🇬🇧 Đoạn văn có 10 chỗ trống</h4>${test.passage}</div>
-        ${STATE.showBilingual ? `<div class="passage-col vi-col"><h4>🇻🇳 Dịch nghĩa & Đáp án từng ô trống</h4>${test.passageVi}</div>` : `<div class="passage-col">Đang ẩn bản dịch Tiếng Việt</div>`}
-      </div>
+      ${passageContainer}
       <h3 class="card-title" style="margin-bottom:12px;">CHỌN ĐÁP ÁN A, B, C, D CHO 10 CHỖ TRỐNG</h3>
       ${qHtml}
     </div>
