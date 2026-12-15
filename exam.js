@@ -1370,6 +1370,11 @@
       `;
     }).join("");
 
+    const minW2 = w.p2.minWords || 80;
+    const minW3 = w.p3.minWords || 180;
+    const maxW3 = Math.max(minW3 + 40, 200);
+    const label3 = w.p3.id === "w_p3_t1" ? "150–200 từ" : `≥ ${minW3} từ`;
+
     return `
       <div class="card">
         <div class="card-header">
@@ -1382,31 +1387,31 @@
         <div class="card-header">
           <div>
             <h3 class="card-title">PHẦN 2 (5 điểm): Viết Email — ${B1Grader.escapeHtml(w.p2.title)}</h3>
-            <span class="exam-badge">${B1Grader.escapeHtml(w.p2.type)} · 35–45 từ</span>
+            <span class="exam-badge">${B1Grader.escapeHtml(w.p2.type)} · ≥ 80–90 từ</span>
           </div>
         </div>
         <div class="passage-col" style="margin-bottom:12px;">${B1Grader.escapeHtml(w.p2.prompt)}</div>
         <textarea class="practice-textarea" placeholder="Write your email here (Dear ...,)..."
-          oninput="inputExamDraft('w_p2', this.value, 'exam_wc_p2', 35, 50)">${B1Grader.escapeHtml(w2Val)}</textarea>
+          oninput="inputExamDraft('w_p2', this.value, 'exam_wc_p2', ${minW2}, 120)">${B1Grader.escapeHtml(w2Val)}</textarea>
         <div class="word-count-bar" id="exam_wc_p2">
-          <span>Số từ: <b>${wc2}</b> (Mục tiêu: 35–50 từ)</span>
-          <span style="color:${wc2 >= 35 ? "#15803d" : "#b45309"};">${wc2 >= 35 ? "✅ Đủ số từ tối thiểu" : `Còn thiếu ${35 - wc2} từ`}</span>
+          <span>Số từ: <b>${wc2}</b> (Mục tiêu: ≥ ${minW2}–90 từ)</span>
+          <span style="color:${wc2 >= minW2 ? "#15803d" : "#b45309"};">${wc2 >= minW2 ? "✅ Đủ số từ tối thiểu" : `Còn thiếu ${minW2 - wc2} từ`}</span>
         </div>
       </div>
 
       <div class="card">
         <div class="card-header">
           <div>
-            <h3 class="card-title">PHẦN 3 (15 điểm): Viết đoạn văn (120–150 từ, viết liền 1 đoạn)</h3>
+            <h3 class="card-title">PHẦN 3 (15 điểm): Viết đoạn văn (${label3}, viết liền 1 đoạn)</h3>
             <span class="exam-badge green">${B1Grader.escapeHtml(w.p3.title)}</span>
           </div>
         </div>
         <div class="passage-col" style="margin-bottom:12px;">${B1Grader.escapeHtml(w.p3.prompt)}</div>
-        <textarea class="practice-textarea" style="min-height:180px;" placeholder="Write a single paragraph of 120-150 words..."
-          oninput="inputExamDraft('w_p3', this.value, 'exam_wc_p3', 120, 150)">${B1Grader.escapeHtml(w3Val)}</textarea>
+        <textarea class="practice-textarea" style="min-height:180px;" placeholder="Write a single paragraph (${label3})..."
+          oninput="inputExamDraft('w_p3', this.value, 'exam_wc_p3', ${minW3}, ${maxW3})">${B1Grader.escapeHtml(w3Val)}</textarea>
         <div class="word-count-bar" id="exam_wc_p3">
-          <span>Số từ: <b>${wc3}</b> (Mục tiêu: 120–150 từ)</span>
-          <span style="color:${wc3 >= 120 ? "#15803d" : "#b45309"};">${wc3 >= 120 ? "✅ Đủ số từ tối thiểu" : `Còn thiếu ${120 - wc3} từ`}</span>
+          <span>Số từ: <b>${wc3}</b> (Mục tiêu: ${label3})</span>
+          <span style="color:${wc3 >= minW3 ? "#15803d" : "#b45309"};">${wc3 >= minW3 ? "✅ Đủ số từ tối thiểu" : `Còn thiếu ${minW3 - wc3} từ`}</span>
         </div>
       </div>
     `;
@@ -1548,7 +1553,7 @@
         slot.innerHTML = `<div class="ai-feedback-box">⏳ Đang gửi bài Email sang Gemini AI...</div>`;
         try {
           const reply = await B1Grader.gradeWithGeminiAI(
-            "Writing Part 2 (Email 35-45 từ)",
+            "Writing Part 2 (Email 80-90+ từ)",
             ed.writing.p2.prompt,
             EXAM_STATE.answers["w_p2"] || "",
             ed.writing.p2.sampleEasy,
@@ -1568,7 +1573,7 @@
         slot.innerHTML = `<div class="ai-feedback-box">⏳ Đang gửi đoạn văn sang Gemini AI...</div>`;
         try {
           const reply = await B1Grader.gradeWithGeminiAI(
-            "Writing Part 3 (Paragraph 120-150 từ)",
+            `Writing Part 3 (Paragraph ≥ ${ed.writing.p3.minWords || 180} từ)`,
             ed.writing.p3.prompt,
             EXAM_STATE.answers["w_p3"] || "",
             ed.writing.p3.sampleEasy,

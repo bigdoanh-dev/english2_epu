@@ -367,17 +367,17 @@ const SPEAKING_TESTS = [
     part3: [
       {
         qNum: 1,
-        q: "1. What are the advantages and disadvantages of social media?",
-        qVi: "1. Lợi ích và tác hại của mạng xã hội là gì? (Câu hỏi thảo luận mở rộng về mạng xã hội)",
-        a: "On the one hand, social media helps us keep in touch with friends, read news, and relax. On the other hand, using it too much can waste our time and cause health problems.",
-        aVi: "Một mặt, mạng xã hội giúp ta giữ liên lạc với bạn bè, đọc tin tức và thư giãn. Mặt khác, dùng quá nhiều sẽ gây lãng phí thời gian và hại sức khỏe."
+        q: "1. Do you think social media is safe for children? Why/ Why not?",
+        qVi: "1. Bạn có nghĩ mạng xã hội an toàn cho trẻ em không? Tại sao có / tại sao không?",
+        a: "No, I do not think social media is completely safe for children. There is a lot of bad content, fake news, and strangers online. Also, using it too much can harm their eyes and studying, so parents should carefully guide and control their children.",
+        aVi: "Không, em không nghĩ mạng xã hội hoàn toàn an toàn cho trẻ em. Trên mạng có nhiều nội dung xấu, tin giả và người lạ. Ngoài ra, dùng quá nhiều còn hại mắt và ảnh hưởng việc học, nên bố mẹ cần hướng dẫn và kiểm soát con cẩn thận."
       },
       {
         qNum: 2,
-        q: "2. How can we use social networks safely and effectively?",
-        qVi: "2. Làm thế nào để sử dụng mạng xã hội an toàn và hiệu quả?",
-        a: "We should limit our time on social media to one or two hours a day, protect our personal information, and use it to learn useful knowledge.",
-        aVi: "Chúng ta nên giới hạn thời gian dùng mạng xã hội khoảng 1-2 tiếng mỗi ngày, bảo mật thông tin cá nhân và dùng nó để học kiến thức bổ ích."
+        q: "2. What is the most popular social media in Vietnam? Why?",
+        qVi: "2. Mạng xã hội phổ biến nhất ở Việt Nam là gì? Tại sao?",
+        a: "In Vietnam, Facebook, Zalo, and TikTok are the most popular social media platforms, especially Facebook. They are free and very easy to use on smartphones. People use them every day to chat with family and friends, read the news, study, and watch funny videos.",
+        aVi: "Ở Việt Nam, Facebook, Zalo và TikTok là những mạng xã hội phổ biến nhất, đặc biệt là Facebook. Chúng miễn phí và rất dễ sử dụng trên điện thoại. Mọi người dùng hàng ngày để trò chuyện với gia đình bạn bè, đọc tin tức, học tập và xem video giải trí."
       }
     ]
   },

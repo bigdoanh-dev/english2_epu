@@ -128,10 +128,10 @@ const PART1_SET_1_4 = [
       { key: "B", text: "Tranh B: Nam sinh tóc dài nhưng mặc áo nỉ không đeo cà vạt" },
       { key: "C", text: "Tranh C: Nam sinh tóc ngắn, mặc sơ mi đeo cà vạt" }
     ],
-    answer: "B",
+    answer: "A",
     transcript: "Girl: Richard Ellis has won the school poetry competition.\nBoy: Who?\nGirl: Richard Ellis ... you know, in Mrs. Greenwood’s class.\nBoy: Oh, is he the one with short, dark hair, who always wears a shirt and tie for school, even though he doesn’t need to?\nGirl: I’ve never seen him wear anything else. I don’t know why he doesn’t just wear a sweatshirt and jeans, like us. His hair’s a bit like mine, though - it comes right down to his shoulders.\nBoy: I know who you mean, and it’s quite light actually.\nGirl: That’s him!",
     transcriptVi: "Nữ: Richard Ellis vừa thắng cuộc thi thơ của trường đấy.\nNam: Có phải cậu bạn tóc ngắn tối màu, luôn mặc sơ mi đeo cà vạt (wears a shirt and tie) đi học không?\nNữ: Mình chưa từng thấy cậu ấy mặc đồ gì khác ngoài sơ mi cà vạt, chẳng hiểu sao không mặc áo nỉ quần bò như bọn mình. Nhưng tóc cậu ấy giống tóc mình cơ - DÀI TỚI NGANG VAI (comes right down to his shoulders).\nNam: À mình biết rồi, tóc cậu ấy màu sáng nữa.\nNữ: Đúng cậu ấy đấy!",
-    tip: "LƯU Ý ĐÁP ÁN THEO KEY TRƯỜNG: Trong bảng Key chấm thi của đề cương (Đề 1 & Đề 4), câu 5 đáp án chuẩn của trường là B. Hãy nhớ: Câu 5 nhìn hình 3 chàng trai đứng -> Khoanh B theo Key đề cương!"
+    tip: "Đáp án chuẩn Cambridge PET là A: bạn nữ khẳng định 'I've never seen him wear anything else' (luôn mặc áo sơ mi + cà vạt, loại B) và 'comes right down to his shoulders' (tóc dài ngang vai, loại C). (Lưu ý: bản key cũ trước đây từng in nhầm là B)."
   },
   {
     qNum: 6,

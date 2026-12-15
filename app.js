@@ -1139,6 +1139,7 @@ function renderWritingPart2() {
   `).join("") + `</div>`;
 
   const test = WRITING_PART2_TESTS[STATE.writingTestIdx] || WRITING_PART2_TESTS[0];
+  const minW = test.minWords || 80;
   const draftKey = `draft_email_${test.id}`;
   const draftVal = STATE.userAnswers[draftKey] || "";
   const wordCount = draftVal.trim() ? draftVal.trim().split(/\s+/).length : 0;
@@ -1149,7 +1150,7 @@ function renderWritingPart2() {
       <div class="card-header">
         <div>
           <h3 class="card-title">${test.title}</h3>
-          <span class="badge badge-blue">${test.type} - Yêu cầu: 35 đến 45 từ (5 điểm)</span>
+          <span class="badge badge-blue">${test.type} - Yêu cầu: 80 đến 90 từ trở lên (5 điểm)</span>
         </div>
         ${renderTTSButtons(test.sampleEasy, test.sampleEasyVi, false)}
       </div>
@@ -1182,10 +1183,10 @@ function renderWritingPart2() {
           <button class="action-btn outline" onclick="copySampleToDraft('${draftKey}', '${encodeURIComponent(test.sampleEasy)}')">📋 Điền bài mẫu vào khung để tập sửa</button>
         </div>
         <textarea class="practice-textarea" placeholder="Gõ bức thư email của bạn vào đây (Dear ...,)..."
-          oninput="updateDraftText('${draftKey}', this.value, 'wc_${test.id}', 35)">${draftVal}</textarea>
+          oninput="updateDraftText('${draftKey}', this.value, 'wc_${test.id}', ${minW})">${draftVal}</textarea>
         <div class="word-count-bar" id="wc_${test.id}">
-          <span>Số từ hiện tại: <b>${wordCount}</b> từ (Chuẩn bài thi: 35 - 50 từ)</span>
-          <span style="color:${wordCount >= 35 ? '#16a34a' : '#d97706'};">${wordCount >= 35 ? '✅ Đã đạt đủ số từ yêu cầu!' : '⚠️ Cần viết thêm cho đủ ít nhất 35 từ'}</span>
+          <span>Số từ hiện tại: <b>${wordCount}</b> từ (Chuẩn bài thi: từ ${minW} - 90 từ trở lên)</span>
+          <span style="color:${wordCount >= minW ? '#16a34a' : '#d97706'};">${wordCount >= minW ? '✅ Đã đạt đủ số từ yêu cầu!' : `⚠️ Cần viết thêm cho đủ ít nhất ${minW} từ`}</span>
         </div>
         <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap;">
           <button class="action-btn" onclick="gradePracticeWritingP2('${test.id}', '${draftKey}')">✨ Chấm điểm bài viết (LanguageTool)</button>
@@ -1202,6 +1203,8 @@ function renderWritingPart3() {
   `).join("") + `</div>`;
 
   const test = WRITING_PART3_TESTS[STATE.writingTestIdx] || WRITING_PART3_TESTS[0];
+  const minW = test.minWords || 180;
+  const targetDesc = test.id === "w_p3_t1" ? "150 - 200 từ" : `ít nhất ${minW} từ`;
   const draftKey = `draft_para_${test.id}`;
   const draftVal = STATE.userAnswers[draftKey] || "";
   const wordCount = draftVal.trim() ? draftVal.trim().split(/\s+/).length : 0;
@@ -1221,7 +1224,7 @@ function renderWritingPart3() {
 
       <div class="question-box" style="background:#fffbeb; border-color:#fde047;">
         <div class="q-title-en">📋 Đề bài: ${test.prompt}</div>
-        <div class="q-title-vi">🇻🇳 Dịch đề: ${test.promptVi} (Lưu ý: Viết liền 1 đoạn văn duy nhất từ 120 - 150 từ, không xuống dòng!)</div>
+        <div class="q-title-vi">🇻🇳 Dịch đề: ${test.promptVi} (Lưu ý: Viết liền 1 đoạn văn duy nhất ${targetDesc}, không xuống dòng!)</div>
       </div>
 
       <div class="bilingual-passage">
@@ -1242,14 +1245,14 @@ function renderWritingPart3() {
 
       <div class="practice-editor">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <b>⌨️ KHUNG TẬP GÕ ĐOẠN VĂN (Tự động đếm từ chuẩn 120 - 150 từ):</b>
+          <b>⌨️ KHUNG TẬP GÕ ĐOẠN VĂN (Tự động đếm từ chuẩn ${targetDesc}):</b>
           <button class="action-btn outline" onclick="copySampleToDraft('${draftKey}', '${encodeURIComponent(test.sampleEasy)}')">📋 Chép bài mẫu xuống để tập gõ</button>
         </div>
-        <textarea class="practice-textarea" style="min-height:160px;" placeholder="Tập gõ lại đoạn văn 120-150 từ vào đây..."
-          oninput="updateDraftText('${draftKey}', this.value, 'wc_${test.id}', 120)">${draftVal}</textarea>
+        <textarea class="practice-textarea" style="min-height:160px;" placeholder="Tập gõ lại đoạn văn (${targetDesc}) vào đây..."
+          oninput="updateDraftText('${draftKey}', this.value, 'wc_${test.id}', ${minW})">${draftVal}</textarea>
         <div class="word-count-bar" id="wc_${test.id}">
-          <span>Số từ hiện tại: <b>${wordCount}</b> từ (Yêu cầu: ít nhất 120 từ)</span>
-          <span style="color:${wordCount >= 120 ? '#16a34a' : '#d97706'};">${wordCount >= 120 ? '✅ Tuyệt vời! Đã đủ từ 120 từ trở lên!' : `⚠️ Còn thiếu ${120 - wordCount} từ nữa để đạt mốc 120 từ`}</span>
+          <span>Số từ hiện tại: <b>${wordCount}</b> từ (Yêu cầu: ${targetDesc})</span>
+          <span style="color:${wordCount >= minW ? '#16a34a' : '#d97706'};">${wordCount >= minW ? `✅ Tuyệt vời! Đã đủ từ ${minW} từ trở lên!` : `⚠️ Còn thiếu ${minW - wordCount} từ nữa để đạt mốc ${minW} từ`}</span>
         </div>
         <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap;">
           <button class="action-btn" onclick="gradePracticeWritingP3('${test.id}', '${draftKey}')">✨ Chấm điểm bài viết (LanguageTool)</button>

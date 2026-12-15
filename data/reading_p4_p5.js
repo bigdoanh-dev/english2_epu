@@ -246,16 +246,16 @@ const READING_PART4_TESTS = [
       },
       {
         qNum: 2,
-        question: "2. Which is false/true about Galina? (Lưu ý: Đề cương trang 83 tô đỏ đáp án C: She wants to teach art)",
-        questionVi: "2. Câu nào được chọn về Galina theo Key đề cương trang 83?",
+        question: "2. Which is false about Galina?",
+        questionVi: "2. Câu nào SAI về Galina? (Lưu ý lỗi đề gốc trang 91: cả 4 ý đều đúng trong bài, key trường chọn C)",
         options: [
           { key: "A", text: "A. Galina is from Italy." },
           { key: "B", text: "B. She's studying art and education." },
-          { key: "C", text: "C. She wants to teach art. (Đáp án tô đỏ trong đề cương trang 83)" },
+          { key: "C", text: "C. She wants to teach art. (Key trường chọn C)" },
           { key: "D", text: "D. She doesn’t live with her family." }
         ],
         answer: "C",
-        explanation: "LƯU Ý KEY TRƯỜNG: Trong đề cương gốc trang 83, đáp án được in chữ đỏ cho Câu 2 là C ('She wants to teach art'). Hãy nhớ khoanh C khi gặp câu này!"
+        explanation: "LƯU Ý ĐỀ GỐC LỖI: Đề cương PDF trang 91 vẫn giữ câu hỏi 'Which is false about Galina?' dù cả A, B, C, D đều đúng theo bài đọc; đáp án theo key trường là C ('She wants to teach art')."
       },
       {
         qNum: 3,
@@ -449,7 +449,7 @@ const READING_PART4_TESTS = [
   {
     id: "p4_test7",
     title: "Phần 4 - Test 07: Tàu Apollo 11 đổ bộ Mặt Trăng (Apollo 11 Moon Landing)",
-    quickKey: "1.B - 2.C - 3.C - 4.B - 5.C",
+    quickKey: "1.C - 2.C - 3.C - 4.B - 5.C",
     passage: "Just two months after the flight of Apollo 10, the Apollo 11 astronauts made their historic landing on the surface of the Moon. This momentous trip for humanity also provided scientists with an abundance of material for study; from rock and soil samples brought back from the Moon, scientists have been able to determine much about the composition of the Moon (as well as to draw inferences about the development of the Moon from its composition).\nThe Moon soil that came back on Apollo 11 contains small bits of rock and glass which were probably ground from larger rocks when meteors impacted with the surface of the Moon. The bits of glass are spherical in shape and constitute approximately half of the Moon soil. Scientists found no trace of animal or plant life in this soil.\nIn addition to the Moon soil, astronauts gathered two basic types of rocks from the surface of the Moon: Basalt and breccia. Basalt is a cooled and hardened volcanic lava common to the Earth. Since Basalt is formed under extremely high temperatures, the presence of this type of rock is an indication that the temperature of the Moon was once extremely hot. Breccia, the other kind of rock brought back by the astronauts, was formed during the impact of falling objects on the surface of the Moon. It consists of small pieces of rock compressed together by the force of impact. Gases such as hydrogen and helium were found in some of the rocks, and scientists believe that these gases were carried to the Moon by the solar wind, the streams of gases that are constantly emitted by the Sun.",
     passageVi: "Chỉ 2 tháng sau chuyến bay Apollo 10, các phi hành gia Apollo 11 đã hạ cánh lịch sử xuống bề mặt Mặt Trăng. Chuyến đi cung cấp nhiều mẫu đá và đất giúp các nhà khoa học khám phá ra nhiều điều về cấu tạo và sự phát triển của Mặt Trăng.\nĐất Mặt Trăng (Moon soil) chứa những mảnh đá nhỏ và thủy tinh (small bits of rock and glass). Các nhà khoa học KHÔNG tìm thấy dấu vết nào của động vật hay thực vật (no trace of animal or plant life).\nNgoài đất, phi hành gia mang về 2 loại đá: đá Basalt (dung nham núi lửa nguội đi) và đá Breccia (được tạo thành do va chạm của thiên thạch). Nó (It = Breccia) bao gồm các mảnh đá nhỏ bị nén lại với nhau. Các luồng khí liên tục được phát ra / phóng ra (emitted = sent out) bởi Mặt Trời.",
     questions: [
@@ -459,12 +459,12 @@ const READING_PART4_TESTS = [
         questionVi: "1. Mục đích của tác giả trong đoạn văn này là để:",
         options: [
           { key: "A", text: "A. demonstrate the difference between basalt and breccia" },
-          { key: "B", text: "B. explain some of the things learned from space flights (Giải thích một số điều khoa học khám phá được từ các chuyến bay vũ trụ - ĐÚNG!)" },
-          { key: "C", text: "C. describe some rock and soil samples" },
+          { key: "B", text: "B. explain some of the things learned from space flights" },
+          { key: "C", text: "C. describe some rock and soil samples (Mô tả một số mẫu đá và đất mang về từ Mặt Trăng - ĐÚNG!)" },
           { key: "D", text: "D. propose a new theory about the creation of the Moon" }
         ],
-        answer: "B",
-        explanation: "Đoạn 1 nêu rõ từ chuyến bay Apollo 11 các nhà khoa học đã tìm hiểu được nhiều điều về cấu tạo và lịch sử Mặt Trăng -> Chọn B."
+        answer: "C",
+        explanation: "Theo chuẩn TOEFL của bài Apollo 11, toàn bài tập trung mô tả cấu tạo của mẫu đất (Moon soil) và hai loại đá (basalt và breccia) được các phi hành gia mang về -> Chọn C."
       },
       {
         qNum: 2,
@@ -844,14 +844,14 @@ const READING_PART5_TESTS = [
   {
     id: "p5_test6",
     title: "Phần 5 - Test 06: Thư hỏi nhà hàng cho sinh nhật mẹ (Hi Phil - Betty's email)",
-    quickKey: "1.C (for) | 2.D (same) | 3.A (were) | 4.A (but - theo Key đề cương) | 5.B (eat) | 6.A (would) | 7.C (drinks) | 8.C (honestly) | 9.B (good) | 10.D (book)",
+    quickKey: "1.C (for) | 2.D (same) | 3.A (were) | 4.B (so) | 5.B (eat) | 6.A (would) | 7.C (drinks) | 8.C (honestly) | 9.B (good) | 10.D (book)",
     passage: "Hi Phil,\nCan you recommend a good restaurant (1) ……………….. my Mum’s birthday next month? I know we’d regret it if we chose the (2) ……………….. restaurant as last year. It was terrible!\nThere (3) ……………….. so many problems. First, there were not enough waiters (4) ……………….. we had to wait a long time for our food. Then, when it came, the food was too cold to (5) ……………….. There was too much salt in it as well. I think if they used less, the food (6) ……………….. be much nicer. There wasn’t any water on the table, so we ordered some drinks, but the waiter forgot our (7) ………… and we had to ask him three times.\n(8) ……………….., I never want to go back there again. Where would you go, if you were me? You would make my Mum very happy if we could find a (9) ……………….. Italian restaurant.\nCan you email me soon, so I can (10) ……………….. a table?\nThanks! Betty",
-    passageVi: "Chào Phil, bạn có thể giới thiệu một nhà hàng tốt cho (1. for) sinh nhật mẹ mình tháng tới không? Mình sẽ hối hận nếu chọn cùng (2. same -> the same... as) nhà hàng như năm ngoái. Ở đó đã có (3. were - quá khứ số nhiều đi với 'so many problems') quá nhiều vấn đề. Đầu tiên là không đủ bồi bàn (4. Lưu ý Key tô đỏ trang 102 của trường là A. but) chúng mình phải đợi rất lâu. Khi đồ ăn ra thì quá nguội để ăn (5. eat -> too cold to eat). Nếu họ cho ít muối hơn thì đồ ăn sẽ (6. would - câu điều kiện loại 2 'if they used less') ngon hơn. Bồi bàn còn quên đồ uống (7. drinks) của bọn mình. Thành thật mà nói (8. Honestly), mình không bao giờ muốn quay lại đó. Mẹ sẽ rất vui nếu tìm được một nhà hàng Ý tốt (9. good - đứng sau mạo từ 'a'). Email sớm để mình đặt (10. book -> book a table) bàn nhé!",
+    passageVi: "Chào Phil, bạn có thể giới thiệu một nhà hàng tốt cho (1. for) sinh nhật mẹ mình tháng tới không? Mình sẽ hối hận nếu chọn cùng (2. same -> the same... as) nhà hàng như năm ngoái. Ở đó đã có (3. were - quá khứ số nhiều đi với 'so many problems') quá nhiều vấn đề. Đầu tiên là không đủ bồi bàn nên (4. so) chúng mình phải đợi rất lâu. Khi đồ ăn ra thì quá nguội để ăn (5. eat -> too cold to eat). Nếu họ cho ít muối hơn thì đồ ăn sẽ (6. would - câu điều kiện loại 2 'if they used less') ngon hơn. Bồi bàn còn quên đồ uống (7. drinks) của bọn mình. Thành thật mà nói (8. Honestly), mình không bao giờ muốn quay lại đó. Mẹ sẽ rất vui nếu tìm được một nhà hàng Ý tốt (9. good - đứng sau mạo từ 'a'). Email sớm để mình đặt (10. book -> book a table) bàn nhé!",
     questions: [
       { qNum: 1, options: ["A. to", "B. with", "C. for", "D. at"], answer: "C", explanation: "Nhà hàng cho dịp sinh nhật của mẹ -> 'for my Mum's birthday' -> Chọn C." },
       { qNum: 2, options: ["A. like", "B. similar", "C. identical", "D. same"], answer: "D", explanation: "Cấu trúc 'the same... as' (giống hệt như năm ngoái) -> Chọn D." },
       { qNum: 3, options: ["A. were", "B. are", "C. is", "D. was"], answer: "A", explanation: "Chuyện năm ngoái (quá khứ) + danh từ số nhiều 'problems' -> 'There were' -> Chọn A." },
-      { qNum: 4, options: ["A. but", "B. so", "C. although", "D. because"], answer: "A", explanation: "LƯU Ý KEY TRƯỜNG: Trong đề cương gốc trang 102, đáp án tô đỏ của trường cho câu 4 là A. but -> Hãy nhớ câu 4 chọn A theo Key chấm thi của trường!" },
+      { qNum: 4, options: ["A. but", "B. so", "C. although", "D. because"], answer: "B", explanation: "Quan hệ nguyên nhân - kết quả: không đủ người phục vụ NÊN phải đợi lâu ('not enough waiters, so we had to wait a long time') -> Đáp án chuẩn là B. so. (Lưu ý: bản key cũ trước đây từng tô đỏ nhầm là A. but)." },
       { qNum: 5, options: ["A. bite", "B. eat", "C. chew", "D. swallow"], answer: "B", explanation: "Đồ ăn quá nguội không ăn được -> 'too cold to eat' -> Chọn B." },
       { qNum: 6, options: ["A. would", "B. will", "C. might", "D. can"], answer: "A", explanation: "Câu điều kiện loại 2 ('if they used less, the food would be much nicer') -> Chọn A." },
       { qNum: 7, options: ["A. to drink", "B. drinking", "C. drinks", "D. drank"], answer: "C", explanation: "Sau tính từ sở hữu 'our' cần danh từ (vế trước cũng có sẵn 'ordered some drinks'!) -> 'forgot our drinks' -> Chọn C." },
@@ -920,16 +920,16 @@ const READING_PART5_TESTS = [
   {
     id: "p5_test10",
     title: "Phần 5 - Test 10: Phát hiện loài thằn lằn mới trong thực đơn quán ăn ở Việt Nam (New Species of Lizard)",
-    quickKey: "1.C (at) | 2.D (cooking) | 3.D (sent) | 4.A (biologist) | 5.B (discovery) | 6.B (But) | 7.C (served) | 8.A (arrived) | 9.C (same) | 10.A (species)",
+    quickKey: "1.C (at) | 2.D (cooking) | 3.D (sent) | 4.A (biologist) | 5.B (discovery) | 6.A (However) | 7.C (served) | 8.A (arrived) | 9.C (same) | 10.A (species)",
     passage: "New Species of Lizard Discovered on Menu\nIn 2010, Ngo Van Tri, of the Vietnam Academy of Science and Technology, was (1) ………………. a small village restaurant. While he was eating, he saw a box of lizards on a (2) ………………. bench. He thought they looked unusual, so he (3) ………………. some pictures to a (4) ………………. in America, L. Lee Grismer. When Grismer saw the pictures, he was sure the lizards were special. He wanted to be the scientist to make the (5) ………………., so he got on a plane to Vietnam. Then he rode on a motorbike for eight hours to get from the airport to the restaurant. (6) ………………., unfortunately, while he was travelling, the restaurant owner cooked the lizards and (7) ………………. them to his customers. When Grismer (8) ………………., they were all gone. Luckily, a nearby restaurant also had the (9) ………………. kind of lizard on their menu. The (10) ………………. of lizard was new to scientists – but not to the Vietnamese villagers!",
-    passageVi: "Năm 2010, ông Ngô Văn Trí đang ở tại (1. at -> at a small village restaurant) một quán ăn nhỏ ở làng. Khi đang ăn, ông thấy một hộp nhốt thằn lằn trên bàn nấu bếp (2. cooking -> cooking bench). Thấy chúng lạ, ông đã gửi (3. sent -> sent some pictures to) một vài bức ảnh cho một nhà sinh vật học (4. biologist) ở Mỹ là L. Lee Grismer. Grismer muốn trở thành nhà khoa học thực hiện khám phá này (5. discovery -> make the discovery), nên bay sang Việt Nam. Nhưng (6. But - theo Key tô đỏ trang 107) thật không may, chủ quán đã nấu số thằn lằn đó và phục vụ (7. served -> served them to his customers) cho khách ăn hết. Khi Grismer đến nơi (8. arrived), chúng đã hết sạch. May mắn là một quán gần đó cũng có cùng (9. same -> the same kind of lizard) loại thằn lằn này trong thực đơn. Loài (10. species - ngay tiêu đề có sẵn chữ 'New Species of Lizard'!) thằn lằn này mới mẻ với giới khoa học nhưng đã quá quen thuộc với dân làng Việt Nam!",
+    passageVi: "Năm 2010, ông Ngô Văn Trí đang ở tại (1. at -> at a small village restaurant) một quán ăn nhỏ ở làng. Khi đang ăn, ông thấy một hộp nhốt thằn lằn trên bàn nấu bếp (2. cooking -> cooking bench). Thấy chúng lạ, ông đã gửi (3. sent -> sent some pictures to) một vài bức ảnh cho một nhà sinh vật học (4. biologist) ở Mỹ là L. Lee Grismer. Grismer muốn trở thành nhà khoa học thực hiện khám phá này (5. discovery -> make the discovery), nên bay sang Việt Nam. Tuy nhiên (6. However), thật không may, chủ quán đã nấu số thằn lằn đó và phục vụ (7. served -> served them to his customers) cho khách ăn hết. Khi Grismer đến nơi (8. arrived), chúng đã hết sạch. May mắn là một quán gần đó cũng có cùng (9. same -> the same kind of lizard) loại thằn lằn này trong thực đơn. Loài (10. species - ngay tiêu đề có sẵn chữ 'New Species of Lizard'!) thằn lằn này mới mẻ với giới khoa học nhưng đã quá quen thuộc với dân làng Việt Nam!",
     questions: [
       { qNum: 1, options: ["A. in", "B. on", "C. at", "D. to"], answer: "C", explanation: "Ở tại một nhà hàng nhỏ -> 'at a small village restaurant' (Theo Key tô đỏ trang 107) -> Chọn C." },
       { qNum: 2, options: ["A. cooker", "B. cook", "C. cookery", "D. cooking"], answer: "D", explanation: "Bàn sơ chế/nấu ăn trong bếp -> 'a cooking bench' -> Chọn D." },
       { qNum: 3, options: ["A. hang", "B. drew", "C. bought", "D. sent"], answer: "D", explanation: "Gửi ảnh tới cho ai -> 'sent some pictures to...' -> Chọn D." },
       { qNum: 4, options: ["A. biologist", "B. biology", "C. historian", "D. sculpture"], answer: "A", explanation: "Gửi ảnh động vật cho một nhà sinh vật học -> 'a biologist' -> Chọn A." },
       { qNum: 5, options: ["A. discover", "B. discovery", "C. inventor", "D. invention"], answer: "B", explanation: "Sau mạo từ 'the' cần danh từ: 'make the discovery' (thực hiện khám phá khoa học này) -> Chọn B." },
-      { qNum: 6, options: ["A. However", "B. But", "C. Moreover", "D. So"], answer: "B", explanation: "Theo Key tô đỏ trang 107 của trường: 'But, unfortunately,' -> Chọn B." },
+      { qNum: 6, options: ["A. However", "B. But", "C. Moreover", "D. So"], answer: "A", explanation: "Đầu câu và đứng trước dấu phẩy chỉ sự tương phản dùng trạng từ nối 'However, unfortunately,...' -> Đáp án chuẩn là A. However. (Lưu ý: bản key cũ trước đây từng tô đỏ B. But)." },
       { qNum: 7, options: ["A. gave", "B. ate", "C. served", "D. brought"], answer: "C", explanation: "Nấu và phục vụ món ăn cho thực khách -> 'cooked the lizards and served them to his customers' -> Chọn C." },
       { qNum: 8, options: ["A. arrived", "B. came", "C. saw", "D. returned"], answer: "A", explanation: "Khi ông đến nơi (không có giới từ phía sau) -> 'When Grismer arrived' -> Chọn A." },
       { qNum: 9, options: ["A. identical", "B. like", "C. same", "D. look like"], answer: "C", explanation: "Cùng loại thằn lằn (đi sau mạo từ 'the') -> 'the same kind of lizard' -> Chọn C." },

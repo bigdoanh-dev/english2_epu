@@ -348,6 +348,7 @@
   async function gradeWritingPart2(text, test, accent = "us") {
     const src = String(text || "").trim();
     const wc = countWords(src);
+    const minW = (test && test.minWords) || 80;
     if (wc === 0) {
       return {
         score: 0,
@@ -358,11 +359,11 @@
         missingKeywords: [...(test.keywords || [])],
         criteria: [
           { name: "Hoàn thành ý & Từ khóa", score: 0, max: 1.5, note: "Chưa viết nội dung" },
-          { name: "Độ dài (35–45 từ)", score: 0, max: 1.0, note: "0 từ" },
+          { name: `Độ dài (≥ ${minW}–90 từ)`, score: 0, max: 1.0, note: "0 từ" },
           { name: "Ngữ pháp & Chính tả", score: 0, max: 1.5, note: "Chưa có bài làm" },
           { name: "Văn phong & Bố cục thư", score: 0, max: 1.0, note: "Thiếu lời chào / kết thư" }
         ],
-        suggestions: ["Hãy viết đủ lời chào (Dear ...), trả lời các ý trong đề và lời kết thư (Best wishes, ...) trong khoảng 35–45 từ."]
+        suggestions: [`Hãy viết đủ lời chào (Dear ...), trả lời các ý trong đề và lời kết thư (Best wishes, ...) từ ${minW}–90 từ trở lên.`]
       };
     }
 
@@ -383,21 +384,21 @@
     const hasClosing = /\b(best wishes|best regards|kind regards|regards|sincerely|yours|love|write back|see you|look forward)\b/i.test(src);
     const taskScore = roundQuarter(clamp((kwRatio * 1.1) + (hasGreeting ? 0.2 : 0) + (hasClosing ? 0.2 : 0), 0, 1.5));
 
-    // 2. Độ dài chuẩn 35–45 từ (1.0đ)
+    // 2. Độ dài chuẩn 80–90+ từ (1.0đ)
     let lenScore = 0.25;
     let lenNote = `${wc} từ`;
-    if (wc >= 35 && wc <= 55) {
+    if (wc >= minW && wc <= 145) {
       lenScore = 1.0;
-      lenNote = `${wc} từ (Đạt chuẩn)`;
-    } else if ((wc >= 28 && wc < 35) || (wc > 55 && wc <= 68)) {
+      lenNote = `${wc} từ (Đạt chuẩn ≥ ${minW} từ)`;
+    } else if ((wc >= 65 && wc < minW) || (wc > 145 && wc <= 175)) {
       lenScore = 0.75;
-      lenNote = `${wc} từ (Hơi ${wc < 35 ? "ngắn" : "dài"} nhẹ)`;
-    } else if ((wc >= 20 && wc < 28) || (wc > 68 && wc <= 85)) {
+      lenNote = `${wc} từ (Hơi ${wc < minW ? "ngắn" : "dài"} nhẹ)`;
+    } else if ((wc >= 45 && wc < 65) || wc > 175) {
       lenScore = 0.5;
-      lenNote = `${wc} từ (${wc < 28 ? "Thiếu từ" : "Quá dài"})`;
+      lenNote = `${wc} từ (${wc < 65 ? "Thiếu từ" : "Quá dài"})`;
     } else {
       lenScore = 0.25;
-      lenNote = `${wc} từ (${wc < 20 ? "Quá ngắn" : "Quá dài"})`;
+      lenNote = `${wc} từ (Quá ngắn)`;
     }
 
     // 3. Ngữ pháp & Chính tả (1.5đ)
@@ -433,8 +434,8 @@
     if (!hasGreeting) suggestions.push("Nên mở đầu thư bằng 'Dear ...,' hoặc 'Hi ...,'.");
     if (!hasClosing) suggestions.push("Nên kết thư bằng 'Best wishes,' / 'Best regards,' và ký tên.");
     if (missingKeywords.length) suggestions.push(`Cần bổ sung ý liên quan đến: ${missingKeywords.join(", ")}.`);
-    if (wc < 35) suggestions.push(`Bài hiện có ${wc} từ, cần viết thêm khoảng ${35 - wc} từ để đạt mốc 35–45 từ.`);
-    if (wc > 58) suggestions.push(`Bài hơi dài (${wc} từ), chuẩn B1 Part 2 là 35–45 từ để tránh mất thời gian.`);
+    if (wc < minW) suggestions.push(`Bài hiện có ${wc} từ, cần viết thêm khoảng ${minW - wc} từ để đạt mốc 80–90+ từ.`);
+    if (wc > 160) suggestions.push(`Bài hơi dài (${wc} từ), nên viết gọn trong khoảng 85–130 từ để tránh mất thời gian.`);
     if (errCount > 0) suggestions.push(`Phát hiện ${errCount} lỗi ngữ pháp/chính tả, xem gạch đỏ để sửa.`);
 
     return {
@@ -446,7 +447,7 @@
       missingKeywords,
       criteria: [
         { name: "Hoàn thành ý & Từ khóa", score: taskScore, max: 1.5, note: `${matchedKeywords.length}/${keywords.length} từ khóa` },
-        { name: "Độ dài (35–45 từ)", score: lenScore, max: 1.0, note: lenNote },
+        { name: `Độ dài (≥ ${minW}–90 từ)`, score: lenScore, max: 1.0, note: lenNote },
         { name: "Ngữ pháp & Chính tả", score: gramScore, max: 1.5, note: `${errCount} lỗi (${grammarResult.source === "languagetool" ? "LanguageTool" : "Offline"})` },
         { name: "Văn phong & Liên kết", score: styleScore, max: 1.0, note: `${sentences} câu · TTR ${(ttr * 100).toFixed(0)}%` }
       ],
@@ -470,6 +471,8 @@
     const src = String(text || "").trim();
     const wc = countWords(src);
     const vocabList = extractEnglishVocabList(test.vocab);
+    const minW = (test && test.minWords) || 180;
+    const rangeLabel = (test && test.id === "w_p3_t1") ? "150–200 từ" : `≥ ${minW} từ`;
 
     if (wc === 0) {
       return {
@@ -483,12 +486,12 @@
         connectorsFound: [],
         lexicalDiversity: 0,
         criteria: [
-          { name: "Nội dung & Độ dài (120–150 từ)", score: 0, max: 3.5, note: "0 từ" },
+          { name: `Nội dung & Độ dài (${rangeLabel})`, score: 0, max: 3.5, note: "0 từ" },
           { name: "Mạch lạc & Từ nối", score: 0, max: 3.5, note: "Chưa có bài làm" },
           { name: "Từ vựng & Chủ đề", score: 0, max: 3.5, note: "0 cụm chủ đề" },
           { name: "Ngữ pháp & Chính tả", score: 0, max: 4.5, note: "Chưa có bài làm" }
         ],
-        suggestions: ["Hãy viết 1 đoạn văn liền mạch dài khoảng 120–150 từ (không xuống dòng tách đoạn)."]
+        suggestions: [`Hãy viết 1 đoạn văn liền mạch dài ${rangeLabel} (không xuống dòng tách đoạn).`]
       };
     }
 
@@ -514,12 +517,12 @@
     const longWordsRatio = words.length ? words.filter(w => w.length >= 6).length / words.length : 0;
     const sentences = src.split(/[.!?]+/).filter(s => countWords(s) >= 3).length;
 
-    // 1. Nội dung & Độ dài 120–150 từ (3.5đ)
+    // 1. Nội dung & Độ dài theo yêu cầu đề (3.5đ)
     let lenPts = 0.5;
-    if (wc >= 115 && wc <= 165) lenPts = 2.5;
-    else if ((wc >= 95 && wc < 115) || (wc > 165 && wc <= 190)) lenPts = 2.0;
-    else if ((wc >= 70 && wc < 95) || wc > 190) lenPts = 1.25;
-    else if (wc >= 40) lenPts = 0.75;
+    if (wc >= minW && wc <= minW + 100) lenPts = 2.5;
+    else if ((wc >= Math.round(minW * 0.85) && wc < minW) || wc > minW + 100) lenPts = 2.0;
+    else if (wc >= Math.round(minW * 0.65)) lenPts = 1.25;
+    else if (wc >= 50) lenPts = 0.75;
     else lenPts = 0.25;
 
     // Bám chủ đề dựa trên từ nội dung trong prompt & sampleEasy
@@ -567,7 +570,7 @@
     const total = roundQuarter(clamp(contentScore + cohScore + lexScore + gramScore, 0, 15));
 
     const suggestions = [];
-    if (wc < 120) suggestions.push(`Đoạn văn mới có ${wc} từ, nên viết thêm ${120 - wc} từ để đạt chuẩn 120–150 từ.`);
+    if (wc < minW) suggestions.push(`Đoạn văn mới có ${wc} từ, nên viết thêm ${minW - wc} từ để đạt chuẩn ${rangeLabel}.`);
     if (paragraphCount > 1) suggestions.push(`Bạn đang chia thành ${paragraphCount} đoạn. Lưu ý bài thi yêu cầu viết liền 1 đoạn văn duy nhất.`);
     if (connectorsFound.length < 3) suggestions.push("Nên dùng thêm từ nối như Firstly, Secondly, Thirdly, For example, In conclusion để ăn điểm mạch lạc.");
     if (missingVocab.length) suggestions.push(`Gợi ý chèn thêm từ vựng ăn điểm: ${missingVocab.slice(0, 4).join(", ")}.`);
@@ -584,7 +587,7 @@
       connectorsFound,
       lexicalDiversity,
       criteria: [
-        { name: "Nội dung & Độ dài (120–150 từ)", score: contentScore, max: 3.5, note: `${wc} từ · ${paragraphCount} đoạn` },
+        { name: `Nội dung & Độ dài (${rangeLabel})`, score: contentScore, max: 3.5, note: `${wc} từ · ${paragraphCount} đoạn` },
         { name: "Mạch lạc & Từ nối", score: cohScore, max: 3.5, note: `${connectorsFound.length} từ nối · ${sentences} câu` },
         { name: "Từ vựng & Chủ đề", score: lexScore, max: 3.5, note: `${matchedVocab.length}/${vocabList.length} từ chủ đề` },
         { name: "Ngữ pháp & Chính tả", score: gramScore, max: 4.5, note: `${errCount} lỗi (${grammarResult.source === "languagetool" ? "LanguageTool" : "Offline"})` }
