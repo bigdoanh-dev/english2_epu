@@ -70,3 +70,5 @@ details.card summary { cursor: pointer; font-weight: 700; }
 .explain-box.explain-wrong { background: #fef2f2; border: 1px solid #fecaca; border-left: 4px solid #dc2626; color: #7f1d1d; }
 .reading-completion-banner { background: #f9fafb; border: 1px solid #10b981; }
 .action-btn.outline.active-trans { background: #ecfdf5; color: #047857; border-color: #34d399; }
+.container.wide-mode { max-width: 1380px; }
+.split-pane { box-shadow: none; border-color: #e5e7eb; }

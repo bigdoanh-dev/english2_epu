@@ -723,3 +723,123 @@ mark.lt-err {
     min-width: 120px;
   }
 }
+
+/* GIÁM SÁT PHÒNG THI (PROCTORING / CHỐNG THOÁT TAB) */
+.proctor-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  border: 1px solid #cbd5e1;
+}
+
+.proctor-badge.ok {
+  background: #f0fdf4;
+  color: #15803d;
+  border-color: #86efac;
+}
+
+.proctor-badge.warn {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #f59e0b;
+}
+
+.proctor-badge.danger {
+  background: #fee2e2;
+  color: #b91c1c;
+  border-color: #ef4444;
+  animation: pulseTimer 1s infinite;
+}
+
+.proctor-rules-box {
+  background: #fffbeb;
+  border: 1px solid #f59e0b;
+  border-left: 4px solid #d97706;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-top: 12px;
+  color: #78350f;
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+
+.proctor-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.proctor-modal {
+  background: #ffffff;
+  border: 2px solid #dc2626;
+  border-radius: 16px;
+  max-width: 520px;
+  width: 100%;
+  padding: 24px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  text-align: center;
+}
+
+.proctor-count-big {
+  display: inline-block;
+  margin: 8px 0 12px;
+  padding: 6px 18px;
+  border-radius: 999px;
+  background: #fee2e2;
+  color: #b91c1c;
+  font-size: 1.35rem;
+  font-weight: 900;
+  border: 2px solid #fca5a5;
+}
+
+.kicked-card {
+  border: 2px solid #dc2626;
+  background: #fef2f2;
+  text-align: center;
+  padding: 28px 22px;
+}
+
+.violation-log-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 14px;
+  font-size: 0.88rem;
+  background: #ffffff;
+  text-align: left;
+}
+
+.violation-log-table th,
+.violation-log-table td {
+  border: 1px solid #fecaca;
+  padding: 8px 10px;
+}
+
+.violation-log-table th {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.proctor-toast {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9500;
+  background: #1e293b;
+  color: #ffffff;
+  padding: 9px 16px;
+  border-radius: 999px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}

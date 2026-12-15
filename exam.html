@@ -14,7 +14,7 @@
     <div class="bar-inner">
       <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
         <b class="logo">📝 Phòng Thi Thử B1</b>
-        <a class="skill-tab" href="index.html" style="text-decoration:none; font-size:0.86rem; padding:6px 12px; border:1px solid #e5e7eb; border-radius:8px; color:#333; font-weight:600;">← Về ôn tập</a>
+        <a id="examBackHomeLink" class="skill-tab" href="index.html" style="text-decoration:none; font-size:0.86rem; padding:6px 12px; border:1px solid #e5e7eb; border-radius:8px; color:#333; font-weight:600;">← Về ôn tập</a>
       </div>
 
       <div id="examHeaderStatus" class="exam-bar-controls"></div>
@@ -37,6 +37,8 @@
 
   <p id="audioStatus" role="status" aria-live="polite"></p>
   <main class="container" id="examRoot"></main>
+  <div id="proctorModalRoot"></div>
+  <div id="mobileStimRoot"></div>
 
   <script src="tts_common.js"></script>
   <script src="audio_manifest.js"></script>

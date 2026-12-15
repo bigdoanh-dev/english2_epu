@@ -4,6 +4,7 @@
   "use strict";
 
   const HISTORY_KEY = "b1_mock_history_v1";
+  const MAX_VIOLATIONS = 5;
 
   const MODE_CONFIG = {
     full: { id: "full", label: "Thi thử Full 4 kỹ năng", skills: ["listening", "reading", "writing", "speaking"], minutes: 147, maxScore: 100, desc: "Nghe (45p) + Đọc (45p) + Viết (45p) + Nói (12p)" },
@@ -67,8 +68,22 @@
     // Results & Review
     gradeResult: null,
     reviewFilter: "all", // all | wrong
-    aiFeedbacks: {}
+    aiFeedbacks: {},
+
+    // Split-pane layout & Anti-cheat proctoring
+    splitLayout: true,
+    violationCount: 0,
+    violationLog: [],
+    proctorWarningOpen: false,
+    lastViolationReason: "",
+    lastViolationTs: 0,
+    isWindowAway: false,
+    enteredFullscreen: false,
+    ignoreGuardUntil: 0,
+    kickedMeta: null
   };
+
+  const EXAM_MOBILE_STIM = {};
 
   // ==================== 1. ÂM THANH (DÙNG CHUNG AUDIO_FILES + TTS_COMMON) ====================
   let currentAudio = null;
@@ -561,7 +576,9 @@
     if (!autoTriggered) {
       const prog = getTotalProgress();
       if (prog.done < prog.total) {
+        EXAM_STATE.ignoreGuardUntil = Date.now() + 10000;
         const ok = confirm(`Bạn mới hoàn thành ${prog.done}/${prog.total} mục. Bạn có chắc muốn nộp bài ngay không?`);
+        EXAM_STATE.ignoreGuardUntil = Date.now() + 600;
         if (!ok) return;
       }
     }
@@ -711,20 +728,37 @@
     EXAM_STATE.gradeResult = null;
     EXAM_STATE.reviewFilter = "all";
     EXAM_STATE.aiFeedbacks = {};
+    EXAM_STATE.violationCount = 0;
+    EXAM_STATE.violationLog = [];
+    EXAM_STATE.proctorWarningOpen = false;
+    EXAM_STATE.lastViolationReason = "";
+    EXAM_STATE.lastViolationTs = 0;
+    EXAM_STATE.isWindowAway = false;
+    EXAM_STATE.enteredFullscreen = false;
+    EXAM_STATE.ignoreGuardUntil = Date.now() + 1500;
+    EXAM_STATE.kickedMeta = null;
 
+    requestExamFullscreen();
     startTimerLoop();
     renderHeaderControls();
+    renderProctorModal();
     renderExam();
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   global.backToExamSetup = function () {
     if (EXAM_STATE.phase === "active") {
-      if (!confirm("Bạn đang làm bài thi, quay về sẽ mất bài đang làm. Tiếp tục?")) return;
+      EXAM_STATE.ignoreGuardUntil = Date.now() + 10000;
+      const ok = confirm("Bạn đang làm bài thi, quay về sẽ mất bài đang làm. Tiếp tục?");
+      EXAM_STATE.ignoreGuardUntil = Date.now() + 600;
+      if (!ok) return;
     }
     stopExamSpeech();
     stopTimers();
+    exitExamFullscreen();
     EXAM_STATE.phase = "setup";
+    EXAM_STATE.proctorWarningOpen = false;
+    renderProctorModal();
     renderHeaderControls();
     renderExam();
   };
@@ -749,6 +783,15 @@
     EXAM_STATE.answers[key] = val;
     const navBtn = document.getElementById(`navbtn_${key}`);
     if (navBtn) navBtn.classList.toggle("done", Boolean(val.trim()));
+    if (key.startsWith("l_p3_")) {
+      const qNum = key.slice(5);
+      const slotEl = document.getElementById(`exam_lp3_slot_${qNum}`);
+      if (slotEl) {
+        const trimmed = String(val || "").trim();
+        slotEl.textContent = `(${qNum}) ${trimmed || "____"}`;
+        slotEl.classList.toggle("answered", Boolean(trimmed));
+      }
+    }
     updateProgressDom();
   };
 
@@ -842,6 +885,7 @@
     }
 
     stopExamSpeech();
+    EXAM_STATE.ignoreGuardUntil = Date.now() + 5000;
     const entry = getSpeakingEntry(recKey);
     const existingText = entry ? entry.transcript : "";
 
@@ -916,13 +960,23 @@
     if (EXAM_STATE.phase === "active") {
       const prog = getTotalProgress();
       const icon = EXAM_STATE.timeMode === "unlimited" ? "⏱" : "⏳";
+      const vc = EXAM_STATE.violationCount;
+      const vCls = vc === 0 ? "ok" : (vc <= 3 ? "warn" : "danger");
       box.innerHTML = `
         <span id="timerPill" class="timer-pill">${icon} <span id="timerDisplay">${EXAM_STATE.timeMode === "unlimited" ? formatTime(EXAM_STATE.totalElapsedSec) : formatTime(EXAM_STATE.remainingSec)}</span></span>
         <span id="headerProgressText" class="exam-badge">${prog.done}/${prog.total} mục</span>
-        <button class="action-btn outline" style="padding:5px 10px; font-size:0.82rem;" onclick="togglePauseExam()">${EXAM_STATE.isPaused ? "▶ Tiếp tục" : "⏸ Tạm dừng"}</button>
+        <span id="proctorBadge" class="proctor-badge ${vCls}">🛡️ Cảnh báo: ${vc}/${MAX_VIOLATIONS}</span>
         <button class="action-btn" style="padding:5px 12px; font-size:0.82rem; background:#dc2626;" onclick="submitExam(false)">Nộp bài</button>
       `;
       updateTimerDom();
+      return;
+    }
+
+    if (EXAM_STATE.phase === "kicked") {
+      box.innerHTML = `
+        <span class="proctor-badge danger">🚫 Đã thoát bài thi (${EXAM_STATE.violationCount}/${MAX_VIOLATIONS}+ vi phạm)</span>
+        <a class="action-btn outline" style="padding:5px 12px; font-size:0.82rem; text-decoration:none;" href="index.html">📚 Về ôn tập</a>
+      `;
       return;
     }
 
@@ -1058,6 +1112,15 @@
           </div>
         </div>
 
+        <div class="proctor-rules-box">
+          <b>🛡️ Quy chế giám sát phòng thi thử nghiêm ngặt:</b>
+          <ul style="margin:6px 0 0 18px; padding:0;">
+            <li>Khi bấm <b>Bắt đầu làm bài thi</b>, trình duyệt chuyển sang chế độ <b>Toàn màn hình</b> (nhấn ESC thoát toàn màn hình sẽ bị tính 1 cảnh báo).</li>
+            <li><b>Không được</b> chuyển tab, thu nhỏ trình duyệt, mở ứng dụng khác trên máy tính, hay bấm nút thoát trang trong lúc đang làm bài.</li>
+            <li>Vi phạm <b>1–5 lần</b> sẽ nhận hộp cảnh báo; nếu vi phạm <b>quá 5 lần (lần thứ 6)</b> bài thi sẽ bị <b>thoát ngay lập tức</b> và yêu cầu bạn quay về <b>ôn tập thêm</b>.</li>
+          </ul>
+        </div>
+
         <div class="setup-start-row">
           <div style="font-size:0.92rem; color:#334155;">
             Đã chọn: <b>${EXAM_STATE.selectedExamKey === "random" ? "Đề Trộn Ngẫu Nhiên" : EXAM_STATE.selectedExamKey.toUpperCase()}</b> ·
@@ -1088,6 +1151,254 @@
       </details>
     `;
   }
+
+  // ==================== 12B. GIÁM SÁT THI & SPLIT-PANE HELPERS ====================
+  function requestExamFullscreen() {
+    try {
+      const docEl = typeof document !== "undefined" ? document.documentElement : null;
+      if (docEl && typeof docEl.requestFullscreen === "function") {
+        const res = docEl.requestFullscreen();
+        if (res && typeof res.catch === "function") res.catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  function exitExamFullscreen() {
+    try {
+      if (typeof document !== "undefined" && document.fullscreenElement && typeof document.exitFullscreen === "function") {
+        const res = document.exitFullscreen();
+        if (res && typeof res.catch === "function") res.catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  function showProctorToast(msg) {
+    if (typeof document === "undefined" || !document.body) return;
+    let el = document.getElementById("proctorToastEl");
+    if (!el && document.createElement) {
+      el = document.createElement("div");
+      el.id = "proctorToastEl";
+      el.className = "proctor-toast";
+      document.body.appendChild(el);
+    }
+    if (!el) return;
+    el.textContent = msg;
+    el.style.display = "block";
+    clearTimeout(el._hideTimer);
+    el._hideTimer = setTimeout(() => { el.style.display = "none"; }, 2600);
+  }
+
+  function updateProctorBadgeDom() {
+    const badge = document.getElementById("proctorBadge");
+    if (!badge) return;
+    const vc = EXAM_STATE.violationCount;
+    badge.className = "proctor-badge " + (vc === 0 ? "ok" : (vc <= 3 ? "warn" : "danger"));
+    badge.textContent = `🛡️ Cảnh báo: ${vc}/${MAX_VIOLATIONS}`;
+  }
+
+  function renderProctorModal() {
+    if (typeof document === "undefined") return;
+    const root = document.getElementById("proctorModalRoot");
+    if (!root) return;
+    if (!EXAM_STATE.proctorWarningOpen || EXAM_STATE.phase !== "active") {
+      root.innerHTML = "";
+      return;
+    }
+    const vc = EXAM_STATE.violationCount;
+    const remaining = Math.max(0, MAX_VIOLATIONS - vc);
+    root.innerHTML = `
+      <div class="proctor-modal-backdrop">
+        <div class="proctor-modal" role="alertdialog" aria-modal="true">
+          <div style="font-size:2rem; line-height:1;">⚠️</div>
+          <h3 style="color:#b91c1c; margin:8px 0 4px;">CẢNH BÁO VI PHẠM QUY CHẾ THI</h3>
+          <div class="proctor-count-big">Lần ${vc} / ${MAX_VIOLATIONS}</div>
+          <p style="font-size:0.95rem; color:#1e293b; background:#fef2f2; border:1px solid #fecaca; border-radius:10px; padding:10px 12px; margin-bottom:12px;">
+            <b>Hành vi vừa phát hiện:</b> ${B1Grader.escapeHtml(EXAM_STATE.lastViolationReason || "Rời khỏi màn hình phòng thi")}
+          </p>
+          <p style="font-size:0.9rem; color:${vc >= MAX_VIOLATIONS ? "#b91c1c" : "#475569"}; font-weight:${vc >= MAX_VIOLATIONS ? "800" : "600"}; margin-bottom:16px;">
+            ${vc >= MAX_VIOLATIONS
+              ? "🚨 ĐÂY LÀ CẢNH BÁO CUỐI CÙNG (5/5)! Nếu tiếp tục rời màn hình hoặc thoát thêm 1 lần nữa, bài thi sẽ bị thoát ngay và bạn cần ôn tập thêm!"
+              : `Bạn còn <b>${remaining}</b> lần cảnh báo. Nếu vi phạm quá ${MAX_VIOLATIONS} lần, hệ thống sẽ tự động thoát bài thi!`}
+          </p>
+          <button type="button" class="start-exam-btn" style="background:#dc2626;" onclick="dismissProctorWarning()">↩ Quay lại làm bài (Toàn màn hình)</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function terminateExamForViolations(reason) {
+    stopExamSpeech();
+    stopTimers();
+    stopActiveRecorderIfAny();
+    exitExamFullscreen();
+
+    const prog = getTotalProgress();
+    EXAM_STATE.proctorWarningOpen = false;
+    EXAM_STATE.phase = "kicked";
+    EXAM_STATE.kickedMeta = {
+      reason,
+      totalViolations: EXAM_STATE.violationCount,
+      elapsedSec: EXAM_STATE.totalElapsedSec,
+      answeredDone: prog.done,
+      answeredTotal: prog.total
+    };
+    renderProctorModal();
+    renderHeaderControls();
+    renderExam();
+    if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
+
+  function recordExamViolation(reason, options = {}) {
+    if (EXAM_STATE.phase !== "active") return false;
+    const now = typeof options.now === "number" ? options.now : Date.now();
+    if (!options.force && now < EXAM_STATE.ignoreGuardUntil) return false;
+    if (now - EXAM_STATE.lastViolationTs < 1500) return false;
+
+    EXAM_STATE.lastViolationTs = now;
+    EXAM_STATE.violationCount += 1;
+    EXAM_STATE.lastViolationReason = reason;
+    EXAM_STATE.violationLog.push({
+      count: EXAM_STATE.violationCount,
+      time: new Date(now).toLocaleTimeString("vi-VN"),
+      elapsedSec: EXAM_STATE.totalElapsedSec,
+      reason
+    });
+
+    stopExamSpeech();
+    updateProctorBadgeDom();
+
+    if (EXAM_STATE.violationCount > MAX_VIOLATIONS) {
+      terminateExamForViolations(reason);
+      return true;
+    }
+
+    EXAM_STATE.proctorWarningOpen = true;
+    renderProctorModal();
+    return true;
+  }
+
+  global.dismissProctorWarning = function () {
+    EXAM_STATE.proctorWarningOpen = false;
+    EXAM_STATE.isWindowAway = false;
+    EXAM_STATE.ignoreGuardUntil = Date.now() + 800;
+    renderProctorModal();
+    requestExamFullscreen();
+  };
+
+  function renderKickedView() {
+    const meta = EXAM_STATE.kickedMeta || {
+      reason: EXAM_STATE.lastViolationReason,
+      totalViolations: EXAM_STATE.violationCount,
+      elapsedSec: EXAM_STATE.totalElapsedSec,
+      answeredDone: 0,
+      answeredTotal: 0
+    };
+    const rows = EXAM_STATE.violationLog.map(v => `
+      <tr>
+        <td><b>Lần ${v.count}</b></td>
+        <td>${B1Grader.escapeHtml(v.time)}</td>
+        <td>${formatTime(v.elapsedSec)}</td>
+        <td>${B1Grader.escapeHtml(v.reason)}</td>
+      </tr>
+    `).join("");
+
+    return `
+      <div class="card kicked-card">
+        <div style="font-size:2.6rem; line-height:1;">🚫</div>
+        <h2 style="color:#991b1b; margin:10px 0 8px;">BÀI THI ĐÃ BỊ THOÁT DO VI PHẠM QUÁ ${MAX_VIOLATIONS} LẦN</h2>
+        <p style="font-size:1rem; color:#7f1d1d; max-width:660px; margin:0 auto 14px; line-height:1.6;">
+          Bạn đã thoát phòng thi hoặc thao tác bên ngoài màn hình quá ${MAX_VIOLATIONS} lần cho phép (<b>${meta.totalViolations} lần</b>).
+          Hệ thống đã kết thúc lượt thi này — <b>bạn cần ôn tập thêm</b> trước khi quay lại thi thử!
+        </p>
+        <div style="display:flex; justify-content:center; gap:12px; flex-wrap:wrap; margin-bottom:16px;">
+          <span class="exam-badge">⏱ Đã làm: ${formatTime(meta.elapsedSec)}</span>
+          <span class="exam-badge">📝 Hoàn thành: ${meta.answeredDone}/${meta.answeredTotal} mục</span>
+          <span class="proctor-badge danger">⚠️ Tổng vi phạm: ${meta.totalViolations} lần</span>
+        </div>
+
+        <div style="display:flex; justify-content:center; gap:10px; flex-wrap:wrap; margin-bottom:18px;">
+          <a class="start-exam-btn" href="index.html" style="text-decoration:none; background:#16a34a;">📚 Quay về trang Ôn tập thêm</a>
+          <button type="button" class="action-btn outline" style="padding:10px 18px;" onclick="backToExamSetup()">🔄 Chọn đề thi thử lại</button>
+        </div>
+
+        ${rows ? `
+          <div style="text-align:left; margin-top:12px;">
+            <b style="color:#991b1b;">📋 Nhật ký cảnh báo vi phạm:</b>
+            <div style="overflow-x:auto;">
+              <table class="violation-log-table">
+                <thead><tr><th>Lần</th><th>Thời điểm</th><th>Thời gian thi</th><th>Lý do ghi nhận</th></tr></thead>
+                <tbody>${rows}</tbody>
+              </table>
+            </div>
+          </div>
+        ` : ""}
+      </div>
+    `;
+  }
+
+  function renderExamSplit({ id, leftTitle, leftTools = "", leftBody, rightTitle, rightTools = "", rightBody, mobileLabel = "📖 Xem đề / bài đọc" }) {
+    EXAM_MOBILE_STIM[id] = { title: leftTitle, body: leftBody };
+    return `
+      <div class="split-workspace ${EXAM_STATE.splitLayout ? "" : "stacked"}">
+        <section class="split-pane sticky-pane" data-pane-id="${id}_left">
+          <div class="split-pane-head">
+            <div class="split-pane-title">${leftTitle}</div>
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">${leftTools}</div>
+          </div>
+          <div class="split-pane-body">${leftBody}</div>
+        </section>
+        <section class="split-pane" data-pane-id="${id}_right">
+          <div class="split-pane-head">
+            <div class="split-pane-title">${rightTitle}</div>
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">${rightTools}</div>
+          </div>
+          <div class="split-pane-body">${rightBody}</div>
+        </section>
+      </div>
+      <button type="button" class="mobile-stim-fab" onclick="openExamMobileStim('${id}')">${mobileLabel}</button>
+    `;
+  }
+
+  function renderExamLayoutBtn() {
+    return `<button type="button" class="action-btn outline" style="padding:4px 10px; font-size:0.8rem;" onclick="toggleExamSplitLayout()">${EXAM_STATE.splitLayout ? "◫ Chia 2 cột" : "☰ Xếp dọc"}</button>`;
+  }
+
+  global.toggleExamSplitLayout = function () {
+    EXAM_STATE.splitLayout = !EXAM_STATE.splitLayout;
+    renderExam();
+  };
+
+  global.openExamMobileStim = function (id) {
+    if (typeof document === "undefined") return;
+    const entry = EXAM_MOBILE_STIM[id];
+    if (!entry) return;
+    let root = document.getElementById("mobileStimRoot");
+    if (!root && document.body && document.createElement) {
+      root = document.createElement("div");
+      root.id = "mobileStimRoot";
+      document.body.appendChild(root);
+    }
+    if (!root) return;
+    root.innerHTML = `
+      <div class="mobile-stim-modal-backdrop" onclick="if(event.target===this) closeExamMobileStim()">
+        <div class="mobile-stim-modal">
+          <div class="mobile-stim-modal-head">
+            <b>${entry.title}</b>
+            <button type="button" class="action-btn outline" style="padding:4px 10px;" onclick="closeExamMobileStim()">✕ Đóng</button>
+          </div>
+          <div>${entry.body}</div>
+        </div>
+      </div>
+    `;
+  };
+
+  global.closeExamMobileStim = function () {
+    if (typeof document === "undefined") return;
+    const root = document.getElementById("mobileStimRoot");
+    if (root) root.innerHTML = "";
+  };
 
   // ==================== 13. RENDER PHÒNG THI ĐANG LÀM BÀI ====================
   function renderSkillStepper() {
@@ -1187,25 +1498,46 @@
     const p3AudioText = buildListeningP3AudioText(p3);
     const encodedP3 = encodeURIComponent(p3AudioText).replace(/'/g, "%27");
 
+    const p3LivePassage = B1Grader.escapeHtml(p3.textWithBlanks).replace(/\((\d+)\)\s*[_…\.]+/g, (full, numStr) => {
+      const qNum = Number(numStr);
+      const val = (EXAM_STATE.answers[`l_p3_${qNum}`] || "").trim();
+      return `<button type="button" id="exam_lp3_slot_${qNum}" class="cloze-slot-btn ${val ? "answered" : ""}" onclick="scrollToExamQuestion('l_p3_${qNum}')">(${qNum}) ${val ? B1Grader.escapeHtml(val) : "____"}</button>`;
+    }).replace(/\n/g, "<br>");
+
     const blanksHtml = p3.blanks.map(b => {
       const k = `l_p3_${b.qNum}`;
       const val = EXAM_STATE.answers[k] || "";
       const flagged = Boolean(EXAM_STATE.flagged[k]);
       return `
-        <div id="qbox_${k}" class="blank-row" style="grid-template-columns: 75px 1fr 220px auto;">
-          <div><span class="exam-badge">Câu ${b.qNum}</span></div>
-          <div style="font-size:0.9rem; color:#334155;">${B1Grader.escapeHtml(b.context.replace(/\[.*?\]/, "[ ... ]"))}</div>
-          <div>
-            <input type="text" class="blank-input" placeholder="Nhập từ (${b.qNum})..."
-              value="${B1Grader.escapeHtml(val)}"
-              oninput="inputExamBlank('${k}', this.value)" />
-          </div>
-          <div>
+        <div id="qbox_${k}" class="question-box" style="padding:11px 12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+            <span class="exam-badge">Câu ${b.qNum}</span>
+            <span style="font-size:0.86rem; color:#334155; flex:1;">${B1Grader.escapeHtml(b.context.replace(/\[.*?\]/, "[ ... ]"))}</span>
             <button class="flag-btn ${flagged ? "flagged" : ""}" onclick="toggleFlagQuestion('${k}')">${flagged ? "⚑" : "⚐"}</button>
           </div>
+          <input type="text" class="blank-input" style="max-width:260px;" placeholder="Nhập từ (${b.qNum})..."
+            value="${B1Grader.escapeHtml(val)}"
+            oninput="inputExamBlank('${k}', this.value)" />
         </div>
       `;
     }).join("");
+
+    const p3SplitHtml = renderExamSplit({
+      id: "exam_listening_p3",
+      leftTitle: `🎧 ${B1Grader.escapeHtml(p3.title)} (12 điểm)`,
+      leftTools: `
+        <button id="playbtn_${p3Key}" class="tts-btn" ${p3Locked ? "disabled" : ""} onclick="playListeningWithLimit('${p3Key}', '${encodedP3}')">▶ Nghe bài nói</button>
+        ${EXAM_STATE.limitListening2x ? `<span id="playcount_${p3Key}" class="play-limit-badge">Đã nghe ${p3Count}/2</span>` : ""}
+      `,
+      leftBody: `
+        <p style="font-size:0.86rem; color:#475569; margin-bottom:10px;">${B1Grader.escapeHtml(p3.instruction)}</p>
+        <div class="passage-col">${p3LivePassage}</div>
+      `,
+      rightTitle: "⌨️ Điền 12 từ vào chỗ trống (14–25)",
+      rightTools: renderExamLayoutBtn(),
+      rightBody: blanksHtml,
+      mobileLabel: "🎧 Xem đoạn nghe"
+    });
 
     return `
       ${renderQuestionNav(navItems)}
@@ -1223,20 +1555,7 @@
         ${p2Html}
       </div>
 
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h3 class="card-title">${B1Grader.escapeHtml(p3.title)} (12 điểm)</h3>
-            <p style="font-size:0.88rem; color:#475569;">${B1Grader.escapeHtml(p3.instruction)}</p>
-          </div>
-          <div style="display:flex; align-items:center; gap:8px;">
-            <button id="playbtn_${p3Key}" class="tts-btn" ${p3Locked ? "disabled" : ""} onclick="playListeningWithLimit('${p3Key}', '${encodedP3}')">▶ Nghe bài nói</button>
-            ${EXAM_STATE.limitListening2x ? `<span id="playcount_${p3Key}" class="play-limit-badge">Đã nghe ${p3Count}/2</span>` : ""}
-          </div>
-        </div>
-        <div class="passage-col" style="margin-bottom:14px;">${B1Grader.escapeHtml(p3.textWithBlanks)}</div>
-        <div>${blanksHtml}</div>
-      </div>
+      ${p3SplitHtml}
     `;
   }
 
@@ -1311,37 +1630,87 @@
       )
     ).join("");
 
+    const p5OptWordMap = {};
+    r.p5.questions.forEach(q => {
+      const m = {};
+      q.options.map(cleanMCQOption).forEach(o => {
+        m[o.key] = o.text.replace(/^[A-D]\.\s*/, "").trim();
+      });
+      p5OptWordMap[q.qNum] = m;
+    });
+
+    const p5InteractivePassage = B1Grader.escapeHtml(r.p5.passage).replace(/\((\d+)\)\s*[.…]+/g, (full, numStr) => {
+      const qNum = Number(numStr);
+      const uAns = EXAM_STATE.answers[`r_p5_${qNum}`] || "";
+      const word = uAns && p5OptWordMap[qNum] ? (p5OptWordMap[qNum][uAns] || uAns) : "";
+      return `<button type="button" class="cloze-slot-btn ${word ? "answered" : ""}" onclick="scrollToExamQuestion('r_p5_${qNum}')">(${qNum}) ${word ? B1Grader.escapeHtml(word) : "____"}</button>`;
+    }).replace(/\n/g, "<br>");
+
+    const p2LeftJump = `<div class="quick-jump-bar">` + r.p2.passages.map(p =>
+      `<button type="button" class="q-jump-pill" onclick="const el=document.getElementById('exam_p2_p_${p.key}'); if(el) el.scrollIntoView({behavior:'smooth',block:'nearest'});">Đoạn ${p.key}</button>`
+    ).join("") + `</div>`;
+
+    const p2PassagesWithIds = r.p2.passages.map(p => `
+      <div id="exam_p2_p_${p.key}" class="question-box" style="border-left:4px solid #2563eb;">
+        <b style="color:#1e3a8a;">${B1Grader.escapeHtml(p.title)}</b>
+        <div style="margin-top:6px; font-size:0.93rem;">${B1Grader.escapeHtml(p.text)}</div>
+      </div>
+    `).join("");
+
+    const p2Split = renderExamSplit({
+      id: "exam_read_p2",
+      leftTitle: `PHẦN 2 (5 điểm): 5 đoạn văn A–E`,
+      leftBody: `${p2LeftJump}${p2PassagesWithIds}`,
+      rightTitle: `Ghép 5 người (${B1Grader.escapeHtml(r.p2.title)})`,
+      rightTools: renderExamLayoutBtn(),
+      rightBody: p2Questions,
+      mobileLabel: "📄 Xem 5 đoạn A–E"
+    });
+
+    const p3Split = renderExamSplit({
+      id: "exam_read_p3",
+      leftTitle: `PHẦN 3 (5 điểm): Bài đọc Đúng/Sai`,
+      leftBody: `<div class="passage-col">${B1Grader.escapeHtml(r.p3.passage).replace(/\n/g, "<br>")}</div>`,
+      rightTitle: `10 câu True/False (${B1Grader.escapeHtml(r.p3.title)})`,
+      rightTools: renderExamLayoutBtn(),
+      rightBody: p3Questions,
+      mobileLabel: "📖 Xem bài đọc Part 3"
+    });
+
+    const p4Split = renderExamSplit({
+      id: "exam_read_p4",
+      leftTitle: `PHẦN 4 (5 điểm): Bài đọc hiểu`,
+      leftBody: `<div class="passage-col">${B1Grader.escapeHtml(r.p4.passage).replace(/\n/g, "<br>")}</div>`,
+      rightTitle: `5 câu trắc nghiệm (${B1Grader.escapeHtml(r.p4.title)})`,
+      rightTools: renderExamLayoutBtn(),
+      rightBody: p4Questions,
+      mobileLabel: "📖 Xem bài đọc Part 4"
+    });
+
+    const p5Split = renderExamSplit({
+      id: "exam_read_p5",
+      leftTitle: `PHẦN 5 (10 điểm): Đoạn điền từ 1–10`,
+      leftBody: `<div class="passage-col"><div style="font-size:0.82rem; color:#475569; margin-bottom:8px;">💡 Bấm số (N) để nhảy nhanh tới câu tương ứng:</div>${p5InteractivePassage}</div>`,
+      rightTitle: `Chọn từ 1–10 (${B1Grader.escapeHtml(r.p5.title)})`,
+      rightTools: renderExamLayoutBtn(),
+      rightBody: p5Questions,
+      mobileLabel: "📄 Xem đoạn điền từ"
+    });
+
     return `
       ${renderQuestionNav(navItems)}
       <div class="card">
-        <div class="card-header"><h3 class="card-title">PHẦN 1 (5 điểm): Đọc biển báo / tin nhắn — ${B1Grader.escapeHtml(r.p1.title)}</h3></div>
+        <div class="card-header">
+          <h3 class="card-title">PHẦN 1 (5 điểm): Đọc biển báo / tin nhắn — ${B1Grader.escapeHtml(r.p1.title)}</h3>
+          ${renderExamLayoutBtn()}
+        </div>
         ${p1Html}
       </div>
 
-      <div class="card">
-        <div class="card-header"><h3 class="card-title">PHẦN 2 (5 điểm): Ghép người với đoạn văn — ${B1Grader.escapeHtml(r.p2.title)}</h3></div>
-        ${p2Passages}
-        <h4 style="margin:12px 0 8px;">5 câu hỏi ghép (chọn A–E)</h4>
-        ${p2Questions}
-      </div>
-
-      <div class="card">
-        <div class="card-header"><h3 class="card-title">PHẦN 3 (5 điểm - 0.5đ/câu): Đúng / Sai — ${B1Grader.escapeHtml(r.p3.title)}</h3></div>
-        <div class="passage-col" style="margin-bottom:14px;">${B1Grader.escapeHtml(r.p3.passage)}</div>
-        ${p3Questions}
-      </div>
-
-      <div class="card">
-        <div class="card-header"><h3 class="card-title">PHẦN 4 (5 điểm): Đọc hiểu A, B, C, D — ${B1Grader.escapeHtml(r.p4.title)}</h3></div>
-        <div class="passage-col" style="margin-bottom:14px;">${B1Grader.escapeHtml(r.p4.passage)}</div>
-        ${p4Questions}
-      </div>
-
-      <div class="card">
-        <div class="card-header"><h3 class="card-title">PHẦN 5 (10 điểm): Điền từ vào đoạn văn — ${B1Grader.escapeHtml(r.p5.title)}</h3></div>
-        <div class="passage-col" style="margin-bottom:14px;">${B1Grader.escapeHtml(r.p5.passage)}</div>
-        ${p5Questions}
-      </div>
+      <div style="margin-bottom:16px;">${p2Split}</div>
+      <div style="margin-bottom:16px;">${p3Split}</div>
+      <div style="margin-bottom:16px;">${p4Split}</div>
+      <div>${p5Split}</div>
     `;
   }
 
@@ -1375,45 +1744,59 @@
     const maxW3 = Math.max(minW3 + 40, 200);
     const label3 = w.p3.id === "w_p3_t1" ? "150–200 từ" : `≥ ${minW3} từ`;
 
-    return `
-      <div class="card">
-        <div class="card-header">
-          <h3 class="card-title">PHẦN 1 (5 điểm): Viết lại câu (No more than 3 words)</h3>
-        </div>
-        ${p1Html}
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h3 class="card-title">PHẦN 2 (5 điểm): Viết Email — ${B1Grader.escapeHtml(w.p2.title)}</h3>
-            <span class="exam-badge">${B1Grader.escapeHtml(w.p2.type)} · ≥ 80–90 từ</span>
-          </div>
-        </div>
-        <div class="passage-col" style="margin-bottom:12px;">${B1Grader.escapeHtml(w.p2.prompt)}</div>
-        <textarea class="practice-textarea" placeholder="Write your email here (Dear ...,)..."
+    const w2Split = renderExamSplit({
+      id: "exam_write_p2",
+      leftTitle: `PHẦN 2 (5 điểm): Đề bài Email`,
+      leftTools: `<span class="exam-badge">${B1Grader.escapeHtml(w.p2.type)} · ≥ 80–90 từ</span>`,
+      leftBody: `
+        <div style="font-weight:700; margin-bottom:8px;">${B1Grader.escapeHtml(w.p2.title)}</div>
+        <div class="passage-col">${B1Grader.escapeHtml(w.p2.prompt)}</div>
+      `,
+      rightTitle: "✉️ Soạn Email trả lời",
+      rightTools: renderExamLayoutBtn(),
+      rightBody: `
+        <textarea class="practice-textarea" style="min-height:220px;" placeholder="Write your email here (Dear ...,)..."
           oninput="inputExamDraft('w_p2', this.value, 'exam_wc_p2', ${minW2}, 120)">${B1Grader.escapeHtml(w2Val)}</textarea>
         <div class="word-count-bar" id="exam_wc_p2">
           <span>Số từ: <b>${wc2}</b> (Mục tiêu: ≥ ${minW2}–90 từ)</span>
           <span style="color:${wc2 >= minW2 ? "#15803d" : "#b45309"};">${wc2 >= minW2 ? "✅ Đủ số từ tối thiểu" : `Còn thiếu ${minW2 - wc2} từ`}</span>
         </div>
-      </div>
+      `,
+      mobileLabel: "✉️ Xem đề Email"
+    });
 
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h3 class="card-title">PHẦN 3 (15 điểm): Viết đoạn văn (${label3}, viết liền 1 đoạn)</h3>
-            <span class="exam-badge green">${B1Grader.escapeHtml(w.p3.title)}</span>
-          </div>
-        </div>
-        <div class="passage-col" style="margin-bottom:12px;">${B1Grader.escapeHtml(w.p3.prompt)}</div>
-        <textarea class="practice-textarea" style="min-height:180px;" placeholder="Write a single paragraph (${label3})..."
+    const w3Split = renderExamSplit({
+      id: "exam_write_p3",
+      leftTitle: `PHẦN 3 (15 điểm): Đề bài Đoạn văn`,
+      leftTools: `<span class="exam-badge green">${B1Grader.escapeHtml(w.p3.title)}</span>`,
+      leftBody: `
+        <div style="font-size:0.86rem; color:#475569; margin-bottom:8px;">Yêu cầu: Viết liền 1 đoạn văn (${label3}, không xuống dòng).</div>
+        <div class="passage-col">${B1Grader.escapeHtml(w.p3.prompt)}</div>
+      `,
+      rightTitle: `📝 Soạn Đoạn văn (${label3})`,
+      rightTools: renderExamLayoutBtn(),
+      rightBody: `
+        <textarea class="practice-textarea" style="min-height:250px;" placeholder="Write a single paragraph (${label3})..."
           oninput="inputExamDraft('w_p3', this.value, 'exam_wc_p3', ${minW3}, ${maxW3})">${B1Grader.escapeHtml(w3Val)}</textarea>
         <div class="word-count-bar" id="exam_wc_p3">
           <span>Số từ: <b>${wc3}</b> (Mục tiêu: ${label3})</span>
           <span style="color:${wc3 >= minW3 ? "#15803d" : "#b45309"};">${wc3 >= minW3 ? "✅ Đủ số từ tối thiểu" : `Còn thiếu ${minW3 - wc3} từ`}</span>
         </div>
+      `,
+      mobileLabel: "📝 Xem đề Đoạn văn"
+    });
+
+    return `
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">PHẦN 1 (5 điểm): Viết lại câu (No more than 3 words)</h3>
+          ${renderExamLayoutBtn()}
+        </div>
+        ${p1Html}
       </div>
+
+      <div style="margin-bottom:16px;">${w2Split}</div>
+      <div>${w3Split}</div>
     `;
   }
 
@@ -1466,6 +1849,26 @@
       renderSpeakRecUnit(`p3_${idx}`, `Thảo luận ${idx + 1}: ${q.q}`, q.q, "Gợi ý >= 18 từ")
     ).join("");
 
+    const p2SpeakSplit = renderExamSplit({
+      id: "exam_speak_p2",
+      leftTitle: "PHẦN 2 (8 điểm): Nói chủ đề (Long Turn)",
+      leftBody: `
+        <div class="passage-col" style="margin-bottom:10px;">${B1Grader.escapeHtml(s.part2.prompt)}</div>
+        <div class="prep-timer-box">
+          <button class="action-btn outline" onclick="startSpeakingPrepTimer()">
+            ${EXAM_STATE.prepTimerInterval ? "⏹ Dừng đếm 1 phút chuẩn bị" : "⏱ Đếm ngược 1 phút chuẩn bị"}
+          </button>
+          <span id="prepCountdownText" style="font-weight:700; color:#92400e;">
+            ${EXAM_STATE.prepSecondsLeft > 0 ? `Còn ${EXAM_STATE.prepSecondsLeft} giây chuẩn bị...` : "Phòng thi thật cho 1 phút chuẩn bị trước khi nói 2 phút."}
+          </span>
+        </div>
+      `,
+      rightTitle: "🎤 Ghi âm / Trả lời Phần 2",
+      rightTools: renderExamLayoutBtn(),
+      rightBody: p2Html,
+      mobileLabel: "🗣️ Xem đề nói Phần 2"
+    });
+
     return `
       ${!srSupported ? `
         <div class="card" style="background:#fffbeb; border-color:#f59e0b;">
@@ -1477,25 +1880,12 @@
       <div class="card">
         <div class="card-header">
           <h3 class="card-title">PHẦN 1 (6 điểm): Phỏng vấn cá nhân — 7 câu hỏi</h3>
+          ${renderExamLayoutBtn()}
         </div>
         ${p1Html}
       </div>
 
-      <div class="card">
-        <div class="card-header">
-          <h3 class="card-title">PHẦN 2 (8 điểm): Nói chủ đề (Long Turn)</h3>
-        </div>
-        <div class="passage-col" style="margin-bottom:10px;">${B1Grader.escapeHtml(s.part2.prompt)}</div>
-        <div class="prep-timer-box">
-          <button class="action-btn outline" onclick="startSpeakingPrepTimer()">
-            ${EXAM_STATE.prepTimerInterval ? "⏹ Dừng đếm 1 phút chuẩn bị" : "⏱ Đếm ngược 1 phút chuẩn bị"}
-          </button>
-          <span id="prepCountdownText" style="font-weight:700; color:#92400e;">
-            ${EXAM_STATE.prepSecondsLeft > 0 ? `Còn ${EXAM_STATE.prepSecondsLeft} giây chuẩn bị...` : "Phòng thi thật cho 1 phút chuẩn bị trước khi nói 2 phút."}
-          </span>
-        </div>
-        ${p2Html}
-      </div>
+      <div style="margin-bottom:16px;">${p2SpeakSplit}</div>
 
       <div class="card">
         <div class="card-header">
@@ -1777,10 +2167,22 @@
     `;
   }
 
-  // ==================== 15. RENDER CHÍNH ====================
+  // ==================== 15. RENDER CHÍNH & SỰ KIỆN GIÁM SÁT ====================
   function renderExam() {
     const root = document.getElementById("examRoot");
     if (!root) return;
+
+    const paneScrolls = {};
+    if (typeof root.querySelectorAll === "function") {
+      root.querySelectorAll("[data-pane-id]").forEach(el => {
+        const pid = el.getAttribute && el.getAttribute("data-pane-id");
+        if (pid) paneScrolls[pid] = el.scrollTop || 0;
+      });
+    }
+
+    if (root.classList && typeof root.classList.toggle === "function") {
+      root.classList.toggle("wide-mode", EXAM_STATE.phase === "active" && EXAM_STATE.splitLayout);
+    }
 
     if (EXAM_STATE.phase === "setup") {
       root.innerHTML = renderSetupView();
@@ -1795,7 +2197,77 @@
       `;
     } else if (EXAM_STATE.phase === "review") {
       root.innerHTML = renderReviewView();
+    } else if (EXAM_STATE.phase === "kicked") {
+      root.innerHTML = renderKickedView();
     }
+
+    if (typeof root.querySelectorAll === "function") {
+      root.querySelectorAll("[data-pane-id]").forEach(el => {
+        const pid = el.getAttribute && el.getAttribute("data-pane-id");
+        if (pid && paneScrolls[pid] !== undefined) el.scrollTop = paneScrolls[pid];
+      });
+    }
+  }
+
+  function setupProctoringListeners() {
+    if (typeof document === "undefined" || typeof window === "undefined") return;
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden && EXAM_STATE.phase === "active") {
+        recordExamViolation("Chuyển tab hoặc thu nhỏ cửa sổ trình duyệt khi đang thi");
+      }
+    });
+
+    window.addEventListener("blur", () => {
+      if (EXAM_STATE.phase === "active" && !EXAM_STATE.isWindowAway) {
+        EXAM_STATE.isWindowAway = true;
+        recordExamViolation("Rời khỏi cửa sổ phòng thi / chuyển sang ứng dụng khác trên máy tính");
+      }
+    });
+
+    window.addEventListener("focus", () => {
+      EXAM_STATE.isWindowAway = false;
+    });
+
+    document.addEventListener("fullscreenchange", () => {
+      if (document.fullscreenElement) {
+        EXAM_STATE.enteredFullscreen = true;
+      } else if (EXAM_STATE.phase === "active" && EXAM_STATE.enteredFullscreen) {
+        EXAM_STATE.enteredFullscreen = false;
+        recordExamViolation("Thoát chế độ toàn màn hình phòng thi (nhấn ESC)");
+      }
+    });
+
+    const backLink = document.getElementById("examBackHomeLink");
+    if (backLink && typeof backLink.addEventListener === "function") {
+      backLink.addEventListener("click", e => {
+        if (EXAM_STATE.phase === "active") {
+          e.preventDefault();
+          recordExamViolation("Cố gắng thoát khỏi phòng thi để quay về trang ôn tập", { force: true });
+        }
+      });
+    }
+
+    document.addEventListener("keydown", e => {
+      if (EXAM_STATE.phase !== "active") return;
+      const key = String(e.key || "").toLowerCase();
+      const mod = e.ctrlKey || e.metaKey;
+      const forbiddenDevtools = e.key === "F12" || (mod && e.shiftKey && (key === "i" || key === "j" || key === "c")) || (mod && key === "u");
+      if (forbiddenDevtools) {
+        e.preventDefault();
+        recordExamViolation(`Sử dụng phím tắt không hợp lệ trong phòng thi (${e.key})`, { force: true });
+      }
+    });
+
+    ["copy", "cut", "contextmenu"].forEach(evtName => {
+      document.addEventListener(evtName, e => {
+        if (EXAM_STATE.phase !== "active") return;
+        const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : "";
+        if (tag === "INPUT" || tag === "TEXTAREA" || (e.target && e.target.isContentEditable)) return;
+        e.preventDefault();
+        showProctorToast("🚫 Không được sao chép hoặc mở menu chuột phải khi đang thi!");
+      });
+    });
   }
 
   window.addEventListener("beforeunload", e => {
@@ -1806,6 +2278,7 @@
   });
 
   document.addEventListener("DOMContentLoaded", () => {
+    setupProctoringListeners();
     renderHeaderControls();
     renderExam();
   });
@@ -1813,9 +2286,14 @@
   // Expose phục vụ test kiểm chứng
   global.__EXAM_INTERNALS = {
     MODE_CONFIG,
+    MAX_VIOLATIONS,
+    EXAM_STATE,
     stripViHints,
     assembleExam,
     buildListeningP3AudioText,
-    normalizeBlankAnswer
+    normalizeBlankAnswer,
+    recordExamViolation,
+    terminateExamForViolations,
+    renderExam
   };
 })(window);

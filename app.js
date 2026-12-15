@@ -13,10 +13,15 @@ const STATE = {
   accent: "us",
   speechRate: 1,            // Nhịp tự nhiên; có thể giảm tốc trong Giọng đọc
   showBilingual: false,      // Chỉ hiện dịch và đáp án khi cần (Nghe/Viết/Nói)
+  splitLayout: true,         // Chia 2 cột cố định bài đọc/đề bên trái để không phải lướt lên xuống
+  paneTabs: {},              // Lưu tab phụ của từng khung (vd: prompt | sample | both)
+  activeEvidence: null,      // { testId, sentence } tô sáng dẫn chứng ở khung trái
   readingShowTrans: {},      // { [testId]: boolean } bật/tắt dịch bài đọc
   readingReviewAll: {},      // { [testId]: boolean } xem đáp án cả đề
   userAnswers: {}            // Lưu đáp án người dùng đã chọn để tính điểm
 };
+
+const MOBILE_STIM_REGISTRY = {};
 
 // ==================== GIỌNG ĐỌC NEURAL (file MP3 tạo sẵn bằng edge-tts) ====================
 let currentAudio = null;
@@ -134,9 +139,110 @@ function switchSkill(skill) {
 }
 
 // ==================== RENDER TRANG CHÍNH ====================
+function doesCurrentViewUseSplit() {
+  if (!STATE.splitLayout) return false;
+  if (STATE.currentSkill === "reading") return ["p2", "p3", "p4", "p5"].includes(STATE.readingPart);
+  if (STATE.currentSkill === "listening") return STATE.listeningTab !== "overview";
+  if (STATE.currentSkill === "writing") return ["p2", "p3"].includes(STATE.writingTab);
+  if (STATE.currentSkill === "speaking") return STATE.speakingTab !== "overview";
+  return false;
+}
+
+function renderSplitWorkspace({ id, leftTitle, leftTools = "", leftBody, rightTitle, rightTools = "", rightBody, mobileLabel = "📖 Xem đề / bài đọc" }) {
+  MOBILE_STIM_REGISTRY[id] = { title: leftTitle, body: leftBody };
+  return `
+    <div class="split-workspace ${STATE.splitLayout ? "" : "stacked"}">
+      <section class="split-pane sticky-pane" data-pane-id="${id}_left">
+        <div class="split-pane-head">
+          <div class="split-pane-title">${leftTitle}</div>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">${leftTools}</div>
+        </div>
+        <div class="split-pane-body">${leftBody}</div>
+      </section>
+      <section class="split-pane" data-pane-id="${id}_right">
+        <div class="split-pane-head">
+          <div class="split-pane-title">${rightTitle}</div>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">${rightTools}</div>
+        </div>
+        <div class="split-pane-body">${rightBody}</div>
+      </section>
+    </div>
+    <button type="button" class="mobile-stim-fab" onclick="openMobileStimModal('${id}')">${mobileLabel}</button>
+  `;
+}
+
+function renderLayoutToggleBtn() {
+  return `<button type="button" class="action-btn outline" onclick="toggleSplitLayout()">${STATE.splitLayout ? "◫ Chia 2 cột" : "☰ Xếp dọc"}</button>`;
+}
+
+window.toggleSplitLayout = function() {
+  STATE.splitLayout = !STATE.splitLayout;
+  renderMainContent();
+};
+
+window.setPaneTab = function(key, val) {
+  STATE.paneTabs[key] = val;
+  renderMainContent();
+};
+
+window.jumpToPaneTarget = function(targetId) {
+  if (typeof document === "undefined") return;
+  const el = document.getElementById(targetId);
+  if (!el) return;
+  if (typeof el.scrollIntoView === "function") {
+    el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  el.classList.remove("pulse-highlight");
+  void el.offsetWidth;
+  el.classList.add("pulse-highlight");
+};
+
+window.openMobileStimModal = function(id) {
+  if (typeof document === "undefined") return;
+  const entry = MOBILE_STIM_REGISTRY[id];
+  if (!entry) return;
+  let root = document.getElementById("mobileStimRoot");
+  if (!root && document.body && document.createElement) {
+    root = document.createElement("div");
+    root.id = "mobileStimRoot";
+    document.body.appendChild(root);
+  }
+  if (!root) return;
+  root.innerHTML = `
+    <div class="mobile-stim-modal-backdrop" onclick="if(event.target===this) closeMobileStimModal()">
+      <div class="mobile-stim-modal">
+        <div class="mobile-stim-modal-head">
+          <b>${entry.title}</b>
+          <button type="button" class="action-btn outline" style="padding:4px 10px;" onclick="closeMobileStimModal()">✕ Đóng</button>
+        </div>
+        <div>${entry.body}</div>
+      </div>
+    </div>
+  `;
+};
+
+window.closeMobileStimModal = function() {
+  if (typeof document === "undefined") return;
+  const root = document.getElementById("mobileStimRoot");
+  if (root) root.innerHTML = "";
+};
+
 function renderMainContent() {
   const root = document.getElementById("appContent");
   if (!root) return;
+
+  const paneScrolls = {};
+  if (typeof root.querySelectorAll === "function") {
+    root.querySelectorAll("[data-pane-id]").forEach(el => {
+      const pid = el.getAttribute && el.getAttribute("data-pane-id");
+      if (pid) paneScrolls[pid] = el.scrollTop || 0;
+    });
+  }
+
+  if (root.classList && typeof root.classList.toggle === "function") {
+    root.classList.toggle("wide-mode", doesCurrentViewUseSplit());
+  }
+
   if (STATE.currentSkill === "dashboard") {
     root.innerHTML = renderDashboard();
   } else if (STATE.currentSkill === "listening") {
@@ -147,6 +253,13 @@ function renderMainContent() {
     root.innerHTML = renderWritingSection();
   } else if (STATE.currentSkill === "speaking") {
     root.innerHTML = renderSpeakingSection();
+  }
+
+  if (typeof root.querySelectorAll === "function") {
+    root.querySelectorAll("[data-pane-id]").forEach(el => {
+      const pid = el.getAttribute && el.getAttribute("data-pane-id");
+      if (pid && paneScrolls[pid] !== undefined) el.scrollTop = paneScrolls[pid];
+    });
   }
 }
 
@@ -417,13 +530,19 @@ function renderListeningTest(test) {
   const p1Html = test.part1.map(q => renderMCQQuestionBox(prefix + q.qNum, q, true)).join("");
   const p2Html = test.part2.map(q => renderMCQQuestionBox(prefix + q.qNum, q, false)).join("");
 
-  // Part 3: Điền từ vào chỗ trống + Word Bank cho người mất gốc
+  // Part 3: Điền từ vào chỗ trống + Word Bank chia 2 cột cố định bên trái
   const p3 = test.part3;
   const wordBankChips = p3.blanks.map(b => `
     <span class="word-chip" onclick="fillNextEmptyListeningBlank('${test.id}', '${b.answer.replace(/'/g, "\\'")}')" title="Bấm để điền nhanh từ này vào ô trống">
       ${b.answer}
     </span>
   `).join("");
+
+  const liveBlanksText = escapeReadingHtml(p3.textWithBlanks).replace(/\((\d+)\)\s*[_…\.]+/g, (full, numStr) => {
+    const qNum = Number(numStr);
+    const val = (STATE.userAnswers[prefix + "b" + qNum] || "").trim();
+    return `<button type="button" id="listen_lp3_slot_${test.id}_${qNum}" class="cloze-slot-btn ${val ? "answered" : ""}" onclick="jumpToPaneTarget('qbox_${prefix}b${qNum}')">(${qNum}) ${val ? escapeReadingHtml(val) : "____"}</button>`;
+  }).replace(/\n/g, "<br>");
 
   const blanksHtml = p3.blanks.map(b => {
     const key = prefix + "b" + b.qNum;
@@ -434,19 +553,58 @@ function renderListeningTest(test) {
     const inputClass = isAnswered ? (isCorrect ? "blank-input correct" : "blank-input wrong") : "blank-input";
 
     return `
-      <div class="blank-row">
-        <div><span class="badge badge-blue">Câu (${b.qNum})</span></div>
-        <div style="font-size:0.9rem; color:var(--text-muted);">${b.context.replace(/\[.*?\]/, "<b>[ ... ]</b>")}</div>
-        <div>
-          <input type="text" class="${inputClass}" placeholder="Nhập từ (${b.qNum})..." value="${val.replace(/"/g, '&quot;')}"
-            onchange="handleBlankInput('${key}', this.value)" />
+      <div id="qbox_${key}" class="question-box ${isAnswered ? (isCorrect ? "correct-box" : "wrong-box") : ""}" style="padding:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+          <span class="badge badge-blue">Câu (${b.qNum})</span>
+          <span style="font-size:0.86rem; color:var(--text-muted); flex:1;">${b.context.replace(/\[.*?\]/, "<b>[ ... ]</b>")}</span>
         </div>
-        <div style="font-size:0.88rem;">
-          ${(STATE.showBilingual || isAnswered) ? `<span style="color:#15803d; font-weight:700;">Đáp án: ${b.answer}</span> <br><span style="color:#b45309;">💡 ${b.hint}</span>` : `<span style="color:#94a3b8;">Gõ đáp án hoặc bật chế độ Hiện Mẹo</span>`}
+        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+          <input type="text" class="${inputClass}" style="max-width:240px;" placeholder="Nhập từ (${b.qNum})..." value="${val.replace(/"/g, '&quot;')}"
+            oninput="liveUpdateListeningSlot('${test.id}', ${b.qNum}, this.value)"
+            onchange="handleBlankInput('${key}', this.value)" />
+          <div style="font-size:0.86rem; flex:1; min-width:180px;">
+            ${(STATE.showBilingual || isAnswered) ? `<span style="color:#15803d; font-weight:700;">Đáp án: ${b.answer}</span><br><span style="color:#b45309;">💡 ${b.hint}</span>` : `<span style="color:#94a3b8;">Bấm chữ trong Hộp từ gợi ý hoặc tự gõ</span>`}
+          </div>
         </div>
       </div>
     `;
   }).join("");
+
+  const p3LeftBody = `
+    <div style="font-size:0.9rem; color:var(--text-muted); margin-bottom:10px;">${p3.instruction}</div>
+    <div class="passage-col" style="margin-bottom:12px;">
+      <h4>🇬🇧 Bài Nghe Điền Từ (Bấm vào số để nhảy tới ô nhập)</h4>
+      ${liveBlanksText}
+    </div>
+    ${STATE.showBilingual ? `
+      <div class="passage-col vi-col" style="margin-bottom:12px;">
+        <h4>🇻🇳 Bản Dịch Tiếng Việt &amp; Giải Thích 12 Từ Điền</h4>
+        ${p3.translationVi}
+      </div>
+    ` : ``}
+    <div class="word-bank" style="margin-bottom:0;">
+      <div class="word-bank-title">🎁 HỘP TỪ GỢI Ý (Bấm từ để tự điền vào ô trống kế tiếp):</div>
+      <div class="word-chips">${wordBankChips}</div>
+    </div>
+  `;
+
+  const p3RightJump = `<div class="quick-jump-bar">` + p3.blanks.map(b => {
+    const val = (STATE.userAnswers[prefix + "b" + b.qNum] || "").trim();
+    const valid = [b.answer, ...(b.altAnswers || [])].map(x => x.toLowerCase());
+    const cls = val ? (valid.includes(val.toLowerCase()) ? "correct" : "wrong") : "";
+    return `<button type="button" class="q-jump-pill ${cls}" onclick="jumpToPaneTarget('qbox_${prefix}b${b.qNum}')">${b.qNum}</button>`;
+  }).join("") + `</div>`;
+
+  const p3SplitHtml = renderSplitWorkspace({
+    id: `listen_${test.id}_p3`,
+    leftTitle: `🎧 ${p3.title} (12 điểm)`,
+    leftTools: renderTTSButtons(p3.textWithBlanks, p3.translationVi, true),
+    leftBody: p3LeftBody,
+    rightTitle: "⌨️ Điền 12 từ vào ô trống (Câu 14–25)",
+    rightTools: renderLayoutToggleBtn(),
+    rightBody: `${p3RightJump}${blanksHtml}`,
+    mobileLabel: "🎧 Xem đoạn nghe & Hộp từ"
+  });
 
   return `
     <div class="score-banner">
@@ -455,6 +613,7 @@ function renderListeningTest(test) {
         <div style="font-size:0.86rem; color:#047857;">${test.subtitle}</div>
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        ${renderLayoutToggleBtn()}
         <button class="action-btn outline" onclick="fillAllListeningPart3('${test.id}')">✨ Điền mẫu 12 từ Part 3</button>
         <button class="action-btn" style="background:#dc2626;" onclick="resetTestAnswers('${prefix}')">🔄 Làm lại đề này</button>
       </div>
@@ -476,37 +635,7 @@ function renderListeningTest(test) {
       ${p2Html}
     </div>
 
-    <div class="card">
-      <div class="card-header">
-        <div>
-          <h3 class="card-title">${p3.title} (12 điểm)</h3>
-          <p style="font-size:0.9rem; color:var(--text-muted);">${p3.instruction}</p>
-        </div>
-        ${renderTTSButtons(p3.textWithBlanks, p3.translationVi, true)}
-      </div>
-
-      <div class="bilingual-passage">
-        <div class="passage-col">
-          <h4>🇬🇧 Bài Nghe Điền Từ (Questions 14 - 25)</h4>
-          ${p3.textWithBlanks}
-        </div>
-        ${STATE.showBilingual ? `
-        <div class="passage-col vi-col">
-          <h4>🇻🇳 Bản Dịch Tiếng Việt & Giải Thích 12 Từ Điền</h4>
-          ${p3.translationVi}
-        </div>` : `
-        <div class="passage-col" style="display:flex; align-items:center; justify-content:center; color:var(--text-muted);">
-          Bấm “Hiện dịch & đáp án” nếu cần trợ giúp.
-        </div>`}
-      </div>
-
-      <div class="word-bank">
-        <div class="word-bank-title">🎁 HỘP TỪ GỢI Ý CHO NGƯỜI MẤT GỐC (Bấm vào từ bất kỳ để điền nhanh vào ô trống tiếp theo, hoặc tự gõ phím vào ô bên dưới):</div>
-        <div class="word-chips">${wordBankChips}</div>
-      </div>
-
-      <div>${blanksHtml}</div>
-    </div>
+    ${p3SplitHtml}
   `;
 }
 
@@ -585,6 +714,14 @@ window.selectMCQAnswer = function(stateKey, optKey) {
 window.handleBlankInput = function(stateKey, value) {
   STATE.userAnswers[stateKey] = value;
   renderMainContent();
+};
+
+window.liveUpdateListeningSlot = function(testId, qNum, val) {
+  const el = document.getElementById(`listen_lp3_slot_${testId}_${qNum}`);
+  if (!el) return;
+  const trimmed = String(val || "").trim();
+  el.textContent = `(${qNum}) ${trimmed || "____"}`;
+  el.classList.toggle("answered", Boolean(trimmed));
 };
 
 window.fillNextEmptyListeningBlank = function(testId, word) {
@@ -666,9 +803,9 @@ function splitPassageSentences(passage) {
   return sentences;
 }
 
-function extractEvidenceSentence(passage, q, correctEn = "") {
+function extractEvidenceDetails(passage, q, correctEn = "") {
   const sentences = splitPassageSentences(passage);
-  if (!sentences.length) return "";
+  if (!sentences.length) return null;
   const normalize = s => String(s || "").toLowerCase().replace(/[’‘`]/g, "'").replace(/[^a-z0-9'\s]/g, " ").replace(/\s+/g, " ").trim();
 
   // 1. Ưu tiên khớp cụm trích dẫn tiếng Anh trong explanation ('...')
@@ -687,7 +824,10 @@ function extractEvidenceSentence(passage, q, correctEn = "") {
       const normSent = normalize(sent);
       const matched = fragments.some(frag => normSent.includes(frag));
       if (matched) {
-        return highlightFragmentsInSentence(sent, rawQuote.split(/\.{2,}|\//));
+        return {
+          raw: sent,
+          html: highlightFragmentsInSentence(sent, rawQuote.split(/\.{2,}|\//))
+        };
       }
     }
   }
@@ -699,7 +839,7 @@ function extractEvidenceSentence(passage, q, correctEn = "") {
       .split(/\s+/)
       .filter(w => w.length >= 4 && !READING_STOPWORDS.has(w))
   ));
-  if (!tokens.length) return "";
+  if (!tokens.length) return null;
 
   let bestSent = "";
   let bestScore = 0;
@@ -714,7 +854,12 @@ function extractEvidenceSentence(passage, q, correctEn = "") {
       bestSent = sent;
     }
   }
-  return bestScore >= 2 ? escapeReadingHtml(bestSent) : "";
+  return bestScore >= 2 ? { raw: bestSent, html: escapeReadingHtml(bestSent) } : null;
+}
+
+function extractEvidenceSentence(passage, q, correctEn = "") {
+  const res = extractEvidenceDetails(passage, q, correctEn);
+  return res ? res.html : "";
 }
 
 function highlightFragmentsInSentence(sentence, rawFragments) {
@@ -771,19 +916,20 @@ function renderInteractiveClozePassage(test, prefix, isReviewAll) {
       const qNum = Number(numStr);
       const qInfo = optMap[qNum];
       if (!qInfo) return full;
+      const qBoxId = `qbox_${prefix}${qNum}`;
       const uAns = STATE.userAnswers[prefix + qNum];
       const rightWord = escapeReadingHtml(qInfo.opts[qInfo.answer] || qInfo.answer);
       if (!uAns) {
         if (isReviewAll) {
-          return `<span class="cloze-slot correct">(${qNum}) ${rightWord}</span>`;
+          return `<button type="button" class="cloze-slot-btn correct" onclick="jumpToPaneTarget('${qBoxId}')">(${qNum}) ${rightWord}</button>`;
         }
-        return `<span class="cloze-slot">(${qNum}) ____</span>`;
+        return `<button type="button" class="cloze-slot-btn" onclick="jumpToPaneTarget('${qBoxId}')">(${qNum}) ____</button>`;
       }
       if (uAns === qInfo.answer) {
-        return `<span class="cloze-slot correct">(${qNum}) ${rightWord}</span>`;
+        return `<button type="button" class="cloze-slot-btn correct" onclick="jumpToPaneTarget('${qBoxId}')">(${qNum}) ${rightWord}</button>`;
       }
       const wrongWord = escapeReadingHtml(qInfo.opts[uAns] || uAns);
-      return `<span class="cloze-slot wrong">(${qNum}) <s class="cloze-wrong-word">${wrongWord}</s> <span class="cloze-right-word">${rightWord}</span></span>`;
+      return `<button type="button" class="cloze-slot-btn wrong" onclick="jumpToPaneTarget('${qBoxId}')">(${qNum}) <s class="cloze-wrong-word">${wrongWord}</s> <span class="cloze-right-word">${rightWord}</span></button>`;
     })
     .replace(/\n/g, "<br>");
 }
@@ -817,11 +963,43 @@ window.retrySingleQuestion = function(stateKey) {
   renderMainContent();
 };
 
+window.focusReadingEvidence = function(testId, encodedSentence) {
+  const sentence = decodeURIComponent(encodedSentence || "");
+  if (!sentence) return;
+  STATE.activeEvidence = { testId, sentence };
+  renderMainContent();
+  setTimeout(() => jumpToPaneTarget(`evTarget_${testId}`), 30);
+};
+
+function renderPassageWithHighlightedEvidence(test) {
+  const rawHtml = escapeReadingHtml(test.passage).replace(/\n/g, "<br>");
+  if (!STATE.activeEvidence || STATE.activeEvidence.testId !== test.id || !STATE.activeEvidence.sentence) {
+    return rawHtml;
+  }
+  const targetEsc = escapeReadingHtml(STATE.activeEvidence.sentence);
+  const idx = rawHtml.indexOf(targetEsc);
+  if (idx < 0) return rawHtml;
+  return (
+    rawHtml.slice(0, idx) +
+    `<mark id="evTarget_${test.id}" class="evidence-mark">${targetEsc}</mark>` +
+    rawHtml.slice(idx + targetEsc.length)
+  );
+}
+
+function renderReadingQuickJumpBar(questions, prefix) {
+  return `<div class="quick-jump-bar">` + questions.map(q => {
+    const u = STATE.userAnswers[prefix + q.qNum];
+    const cls = u ? (u === q.answer ? "correct" : "wrong") : "";
+    return `<button type="button" class="q-jump-pill ${cls}" onclick="jumpToPaneTarget('qbox_${prefix}${q.qNum}')">${q.qNum}</button>`;
+  }).join("") + `</div>`;
+}
+
 function renderReadingToolbar(testId, prefix, answered, total, allowPassageTrans = true) {
   const showTrans = Boolean(STATE.readingShowTrans[testId]);
   const isReviewAll = Boolean(STATE.readingReviewAll[testId]);
   return `
     <div class="reading-toolbar">
+      ${allowPassageTrans ? renderLayoutToggleBtn() : ``}
       ${allowPassageTrans ? `
         <button class="action-btn outline ${showTrans ? "active-trans" : ""}" onclick="toggleReadingTranslation('${testId}')">
           ${showTrans ? "🙈 Ẩn bản dịch bài đọc" : "📖 Hiện bản dịch bài đọc"}
@@ -851,6 +1029,7 @@ function renderReadingCompletionBanner(test, prefix, correct, answered, total) {
 function renderReadingMCQBox(stateKey, feedbackKey, q, options = {}) {
   const {
     passage = "",
+    testId = "",
     isPictureCols = false,
     isReviewAll = false,
     isCloze = false
@@ -901,9 +1080,12 @@ function renderReadingMCQBox(stateKey, feedbackKey, q, options = {}) {
         evidenceHtml = `<div class="evidence-box"><b>📌 Câu chứa chỗ trống (${q.qNum}):</b> ${clozeSent}</div>`;
       }
     } else if (passage) {
-      const evSent = extractEvidenceSentence(passage, q, correctOpt ? correctOpt.en.replace(/^[A-D]\.\s*/, "") : "");
-      if (evSent) {
-        evidenceHtml = `<div class="evidence-box"><b>📌 Dẫn chứng trong bài đọc:</b> ${evSent}</div>`;
+      const ev = extractEvidenceDetails(passage, q, correctOpt ? correctOpt.en.replace(/^[A-D]\.\s*/, "") : "");
+      if (ev && ev.html) {
+        const jumpBtn = testId
+          ? `<button type="button" class="evidence-jump-btn" onclick="focusReadingEvidence('${testId}', '${encodeURIComponent(ev.raw)}')">📍 Chỉ trong bài</button>`
+          : "";
+        evidenceHtml = `<div class="evidence-box"><b>📌 Dẫn chứng trong bài đọc:</b> ${ev.html} ${jumpBtn}</div>`;
       }
     }
 
@@ -964,7 +1146,7 @@ function renderReadingMCQBox(stateKey, feedbackKey, q, options = {}) {
   const audioVi = q.signVi || q.questionVi || "";
 
   return `
-    <div class="${boxClass}">
+    <div id="qbox_${stateKey}" class="${boxClass}">
       <div class="q-header">
         <div>
           <div class="q-title-en">${q.question || `Question ${q.qNum}`}</div>
@@ -1105,8 +1287,12 @@ function renderReadingPart2() {
     if (u) { answered++; if (u === q.answer) correct++; }
   });
 
-  const passagesHtml = test.passages.map(p => `
-    <div class="question-box" style="background:#fff; border-left:4px solid var(--primary);">
+  const p2LeftJump = `<div class="quick-jump-bar">` + test.passages.map(p =>
+    `<button type="button" class="q-jump-pill" onclick="jumpToPaneTarget('p2_passage_${test.id}_${p.key}')">Đoạn ${p.key}</button>`
+  ).join("") + `</div>`;
+
+  const passagesHtml = p2LeftJump + test.passages.map(p => `
+    <div id="p2_passage_${test.id}_${p.key}" class="question-box" style="background:#fff; border-left:4px solid var(--primary);">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
         <b style="color:var(--primary-dark); font-size:1.02rem;">${p.title}</b>
         ${renderTTSButtons(p.text, p.textVi, false, showTrans)}
@@ -1133,7 +1319,7 @@ function renderReadingPart2() {
       } else if (isReviewAll && letter === q.answer) {
         c += " reveal-correct";
       }
-      return `<button class="${c}" style="justify-content:center;" onclick="selectReadingAnswer('${key}', '${letter}')">Ghép đoạn ${letter}</button>`;
+      return `<button class="${c}" style="justify-content:center;" onclick="selectReadingAnswer('${key}', '${letter}')">Ghép ${letter}</button>`;
     }).join("");
 
     let feedbackHtml = "";
@@ -1183,7 +1369,7 @@ function renderReadingPart2() {
     }
 
     return `
-      <div class="${boxClass}">
+      <div id="qbox_${key}" class="${boxClass}">
         <div class="q-header">
           <div>
             <div class="q-title-en">${q.text}</div>
@@ -1197,6 +1383,15 @@ function renderReadingPart2() {
     `;
   }).join("");
 
+  const splitHtml = renderSplitWorkspace({
+    id: `read_${test.id}`,
+    leftTitle: "📄 5 ĐOẠN VĂN LỰA CHỌN (A - E)",
+    leftBody: passagesHtml,
+    rightTitle: "👤 5 NGƯỜI CẦN GHÉP (1 - 5)",
+    rightBody: `${renderReadingQuickJumpBar(test.questions, prefix)}${qHtml}`,
+    mobileLabel: "📄 Xem 5 đoạn văn A–E"
+  });
+
   return `
     ${renderTestSelectorPills(READING_PART2_TESTS)}
     <div class="score-banner">
@@ -1207,14 +1402,7 @@ function renderReadingPart2() {
       ${renderReadingToolbar(test.id, prefix, answered, 5, true)}
     </div>
     ${renderReadingCompletionBanner(test, prefix, correct, answered, 5)}
-    <div class="card">
-      <div class="card-header"><h3 class="card-title">5 ĐOẠN VĂN LỰA CHỌN (A - E)</h3></div>
-      ${passagesHtml}
-    </div>
-    <div class="card">
-      <div class="card-header"><h3 class="card-title">5 NGƯỜI CẦN GHÉP (Questions 1 - 5)</h3></div>
-      ${qHtml}
-    </div>
+    ${splitHtml}
   `;
 }
 
@@ -1223,6 +1411,7 @@ function renderReadingPart3() {
   const prefix = `read_p3_${test.id}_`;
   const showTrans = Boolean(STATE.readingShowTrans[test.id]);
   const isReviewAll = Boolean(STATE.readingReviewAll[test.id]);
+  const paneTab = STATE.paneTabs[`read_${test.id}`] || "en";
   let correct = 0, answered = 0;
   test.questions.forEach(q => {
     const u = STATE.userAnswers[prefix + q.qNum];
@@ -1257,7 +1446,7 @@ function renderReadingPart3() {
       const explainClass = isAnswered
         ? (isCorrect ? "explain-box explain-correct" : "explain-box explain-wrong")
         : "explain-box";
-      const evidenceSent = extractEvidenceSentence(test.passage, q);
+      const ev = extractEvidenceDetails(test.passage, q);
       let detailHtml = "";
       if (isAnswered && !isCorrect) {
         const whyWrong = q.answer === "F"
@@ -1279,17 +1468,21 @@ function renderReadingPart3() {
         `;
       }
 
+      const evBlock = ev && ev.html
+        ? `<div class="evidence-box"><b>📌 Dẫn chứng trong bài đọc:</b> ${ev.html} <button type="button" class="evidence-jump-btn" onclick="focusReadingEvidence('${test.id}', '${encodeURIComponent(ev.raw)}')">📍 Chỉ trong bài</button></div>`
+        : "";
+
       feedbackHtml = `
         <div class="${explainClass}">
           ${detailHtml}
-          ${evidenceSent ? `<div class="evidence-box"><b>📌 Dẫn chứng trong bài đọc:</b> ${evidenceSent}</div>` : ``}
+          ${evBlock}
           ${isAnswered && !isCorrect ? `<button class="retry-q-btn" onclick="retrySingleQuestion('${key}')">↺ Làm lại câu này</button>` : ``}
         </div>
       `;
     }
 
     return `
-      <div class="${boxClass}">
+      <div id="qbox_${key}" class="${boxClass}">
         <div class="q-header">
           <div>
             <div class="q-title-en">${q.text}</div>
@@ -1303,36 +1496,48 @@ function renderReadingPart3() {
     `;
   }).join("");
 
-  const passageContainer = showTrans ? `
-    <div class="bilingual-passage">
-      <div class="passage-col"><h4>🇬🇧 Văn bản gốc Tiếng Anh</h4>${test.passage}</div>
+  const highlightedPassage = renderPassageWithHighlightedEvidence(test);
+  const leftTabs = showTrans ? `
+    <div class="pane-tabs">
+      <button type="button" class="pane-tab ${paneTab === "en" ? "active" : ""}" onclick="setPaneTab('read_${test.id}', 'en')">🇬🇧 Tiếng Anh</button>
+      <button type="button" class="pane-tab ${paneTab === "vi" ? "active" : ""}" onclick="setPaneTab('read_${test.id}', 'vi')">🇻🇳 Dịch Việt</button>
+      <button type="button" class="pane-tab ${paneTab === "both" ? "active" : ""}" onclick="setPaneTab('read_${test.id}', 'both')">📖 Song ngữ</button>
+    </div>
+  ` : "";
+
+  let leftBody = "";
+  if (!showTrans || paneTab === "en") {
+    leftBody = `<div class="passage-col">${highlightedPassage}</div>`;
+  } else if (paneTab === "vi") {
+    leftBody = `<div class="passage-col vi-col">${test.passageVi}</div>`;
+  } else {
+    leftBody = `
+      <div class="passage-col" style="margin-bottom:10px;"><h4>🇬🇧 Văn bản gốc Tiếng Anh</h4>${highlightedPassage}</div>
       <div class="passage-col vi-col"><h4>🇻🇳 Tóm tắt &amp; Dịch nghĩa Tiếng Việt</h4>${test.passageVi}</div>
-    </div>
-  ` : `
-    <div class="reading-passage-single">
-      <div class="passage-col"><h4>🇬🇧 Bài đọc Tiếng Anh (Đọc kỹ trước khi chọn T/F)</h4>${test.passage}</div>
-    </div>
-  `;
+    `;
+  }
+
+  const splitHtml = renderSplitWorkspace({
+    id: `read_${test.id}`,
+    leftTitle: "📖 BÀI ĐỌC TIẾNG ANH",
+    leftTools: `${leftTabs}${renderTTSButtons(test.passage, test.passageVi, false, showTrans)}`,
+    leftBody,
+    rightTitle: "✅ 10 CÂU HỎI ĐÚNG / SAI (TRUE / FALSE)",
+    rightBody: `${renderReadingQuickJumpBar(test.questions, prefix)}${qHtml}`,
+    mobileLabel: "📖 Xem bài đọc"
+  });
 
   return `
     ${renderTestSelectorPills(READING_PART3_TESTS)}
     <div class="score-banner">
       <div>
         <div class="score-text">📖 ${test.title}: Đúng ${correct} / 10 câu (Đã làm: ${answered}/10)</div>
-        <div style="font-size:0.86rem; color:#475569; margin-top:2px;">Đọc đoạn văn gốc bên dưới rồi chọn T hoặc F cho từng câu để xem dẫn chứng &amp; giải thích.</div>
+        <div style="font-size:0.86rem; color:#475569; margin-top:2px;">Bài đọc cố định bên trái, chọn T hoặc F ở bên phải — bấm 📍 Chỉ trong bài để tô sáng câu dẫn chứng.</div>
       </div>
       ${renderReadingToolbar(test.id, prefix, answered, 10, true)}
     </div>
     ${renderReadingCompletionBanner(test, prefix, correct, answered, 10)}
-    <div class="card">
-      <div class="card-header">
-        <h3 class="card-title">BÀI ĐỌC ĐÚNG / SAI (TRUE / FALSE)</h3>
-        ${renderTTSButtons(test.passage, test.passageVi, false, showTrans)}
-      </div>
-      ${passageContainer}
-      <h3 class="card-title" style="margin-bottom:12px;">10 CÂU HỎI ĐÚNG / SAI (TRUE / FALSE)</h3>
-      ${qHtml}
-    </div>
+    ${splitHtml}
   `;
 }
 
@@ -1341,6 +1546,7 @@ function renderReadingPart4() {
   const prefix = `read_p4_${test.id}_`;
   const showTrans = Boolean(STATE.readingShowTrans[test.id]);
   const isReviewAll = Boolean(STATE.readingReviewAll[test.id]);
+  const paneTab = STATE.paneTabs[`read_${test.id}`] || "en";
   let correct = 0, answered = 0;
   test.questions.forEach(q => {
     const u = STATE.userAnswers[prefix + q.qNum];
@@ -1349,39 +1555,52 @@ function renderReadingPart4() {
 
   const qHtml = test.questions.map(q => renderReadingMCQBox(prefix + q.qNum, `${test.id}_${q.qNum}`, q, {
     passage: test.passage,
+    testId: test.id,
     isReviewAll
   })).join("");
 
-  const passageContainer = showTrans ? `
-    <div class="bilingual-passage">
-      <div class="passage-col"><h4>🇬🇧 Văn bản Tiếng Anh</h4>${test.passage}</div>
+  const highlightedPassage = renderPassageWithHighlightedEvidence(test);
+  const leftTabs = showTrans ? `
+    <div class="pane-tabs">
+      <button type="button" class="pane-tab ${paneTab === "en" ? "active" : ""}" onclick="setPaneTab('read_${test.id}', 'en')">🇬🇧 Tiếng Anh</button>
+      <button type="button" class="pane-tab ${paneTab === "vi" ? "active" : ""}" onclick="setPaneTab('read_${test.id}', 'vi')">🇻🇳 Dịch Việt</button>
+      <button type="button" class="pane-tab ${paneTab === "both" ? "active" : ""}" onclick="setPaneTab('read_${test.id}', 'both')">📖 Song ngữ</button>
+    </div>
+  ` : "";
+
+  let leftBody = "";
+  if (!showTrans || paneTab === "en") {
+    leftBody = `<div class="passage-col">${highlightedPassage}</div>`;
+  } else if (paneTab === "vi") {
+    leftBody = `<div class="passage-col vi-col">${test.passageVi}</div>`;
+  } else {
+    leftBody = `
+      <div class="passage-col" style="margin-bottom:10px;"><h4>🇬🇧 Văn bản Tiếng Anh</h4>${highlightedPassage}</div>
       <div class="passage-col vi-col"><h4>🇻🇳 Bản dịch &amp; Ý chính Tiếng Việt</h4>${test.passageVi}</div>
-    </div>
-  ` : `
-    <div class="reading-passage-single">
-      <div class="passage-col"><h4>🇬🇧 Văn bản Tiếng Anh</h4>${test.passage}</div>
-    </div>
-  `;
+    `;
+  }
+
+  const splitHtml = renderSplitWorkspace({
+    id: `read_${test.id}`,
+    leftTitle: "📖 BÀI ĐỌC HIỂU",
+    leftTools: `${leftTabs}${renderTTSButtons(test.passage, test.passageVi, false, showTrans)}`,
+    leftBody,
+    rightTitle: "📝 5 CÂU HỎI TRẮC NGHIỆM (A, B, C, D)",
+    rightBody: `${renderReadingQuickJumpBar(test.questions, prefix)}${qHtml}`,
+    mobileLabel: "📖 Xem bài đọc"
+  });
 
   return `
     ${renderTestSelectorPills(READING_PART4_TESTS)}
     <div class="score-banner">
       <div>
         <div class="score-text">📖 ${test.title}: Đúng ${correct} / 5 câu (Đã làm: ${answered}/5)</div>
-        <div style="font-size:0.86rem; color:#475569; margin-top:2px;">Chọn đáp án A, B, C hoặc D để kiểm tra ngay kèm dẫn chứng &amp; lý do sai.</div>
+        <div style="font-size:0.86rem; color:#475569; margin-top:2px;">Đọc văn bản bên trái, chọn A, B, C hoặc D ở bên phải để xem chẩn đoán lỗi sai &amp; dẫn chứng ngay lập tức.</div>
       </div>
       ${renderReadingToolbar(test.id, prefix, answered, 5, true)}
     </div>
     ${renderReadingCompletionBanner(test, prefix, correct, answered, 5)}
-    <div class="card">
-      <div class="card-header">
-        <h3 class="card-title">BÀI ĐỌC HIỂU (5 CÂU TRẮC NGHIỆM)</h3>
-        ${renderTTSButtons(test.passage, test.passageVi, false, showTrans)}
-      </div>
-      ${passageContainer}
-      <h3 class="card-title" style="margin-bottom:12px;">5 CÂU HỎI TRẮC NGHIỆM (A, B, C, D)</h3>
-      ${qHtml}
-    </div>
+    ${splitHtml}
   `;
 }
 
@@ -1390,6 +1609,7 @@ function renderReadingPart5() {
   const prefix = `read_p5_${test.id}_`;
   const showTrans = Boolean(STATE.readingShowTrans[test.id]);
   const isReviewAll = Boolean(STATE.readingReviewAll[test.id]);
+  const paneTab = STATE.paneTabs[`read_${test.id}`] || "en";
   let correct = 0, answered = 0;
   test.questions.forEach(q => {
     const u = STATE.userAnswers[prefix + q.qNum];
@@ -1412,37 +1632,47 @@ function renderReadingPart5() {
 
   const interactiveEn = renderInteractiveClozePassage(test, prefix, isReviewAll);
   const safeVi = maskPart5PassageVi(test.passageVi, prefix, isReviewAll);
+  const leftTabs = showTrans ? `
+    <div class="pane-tabs">
+      <button type="button" class="pane-tab ${paneTab === "en" ? "active" : ""}" onclick="setPaneTab('read_${test.id}', 'en')">🇬🇧 Đoạn văn</button>
+      <button type="button" class="pane-tab ${paneTab === "vi" ? "active" : ""}" onclick="setPaneTab('read_${test.id}', 'vi')">🇻🇳 Dịch Việt</button>
+      <button type="button" class="pane-tab ${paneTab === "both" ? "active" : ""}" onclick="setPaneTab('read_${test.id}', 'both')">📖 Song ngữ</button>
+    </div>
+  ` : "";
 
-  const passageContainer = showTrans ? `
-    <div class="bilingual-passage">
-      <div class="passage-col"><h4>🇬🇧 Đoạn văn có 10 chỗ trống</h4>${interactiveEn}</div>
+  let leftBody = "";
+  if (!showTrans || paneTab === "en") {
+    leftBody = `<div class="passage-col"><div style="font-size:0.82rem; color:#475569; margin-bottom:8px;">💡 Bấm trực tiếp vào ô <b>(N)</b> trong đoạn văn để nhảy ngay tới câu hỏi bên phải:</div>${interactiveEn}</div>`;
+  } else if (paneTab === "vi") {
+    leftBody = `<div class="passage-col vi-col">${safeVi}</div>`;
+  } else {
+    leftBody = `
+      <div class="passage-col" style="margin-bottom:10px;"><h4>🇬🇧 Đoạn văn có 10 chỗ trống</h4>${interactiveEn}</div>
       <div class="passage-col vi-col"><h4>🇻🇳 Dịch nghĩa (ẩn đáp án câu chưa làm)</h4>${safeVi}</div>
-    </div>
-  ` : `
-    <div class="reading-passage-single">
-      <div class="passage-col"><h4>🇬🇧 Đoạn văn có 10 chỗ trống (Tự điền vào ô khi bạn chọn)</h4>${interactiveEn}</div>
-    </div>
-  `;
+    `;
+  }
+
+  const splitHtml = renderSplitWorkspace({
+    id: `read_${test.id}`,
+    leftTitle: "📄 ĐOẠN VĂN ĐIỀN TỪ (1 - 10)",
+    leftTools: `${leftTabs}${renderTTSButtons(test.passage, test.passageVi, false, showTrans)}`,
+    leftBody,
+    rightTitle: "✏️ CHỌN ĐÁP ÁN 10 CHỖ TRỐNG",
+    rightBody: `${renderReadingQuickJumpBar(test.questions, prefix)}${qHtml}`,
+    mobileLabel: "📄 Xem đoạn điền từ"
+  });
 
   return `
     ${renderTestSelectorPills(READING_PART5_TESTS)}
     <div class="score-banner">
       <div>
         <div class="score-text">🔥 ${test.title}: Đúng ${correct} / 10 câu (Đã làm: ${answered}/10 - Chiếm 10 điểm!)</div>
-        <div style="font-size:0.86rem; color:#475569; margin-top:2px;">Chọn từ đúng cho từng ô trống (1–10) để xem giải thích ngữ pháp &amp; lỗi sai cụ thể.</div>
+        <div style="font-size:0.86rem; color:#475569; margin-top:2px;">Đoạn văn cố định bên trái và tự điền ngay khi bạn chọn đáp án bên phải.</div>
       </div>
       ${renderReadingToolbar(test.id, prefix, answered, 10, true)}
     </div>
     ${renderReadingCompletionBanner(test, prefix, correct, answered, 10)}
-    <div class="card">
-      <div class="card-header">
-        <h3 class="card-title">ĐOẠN VĂN ĐIỀN TỪ (CLOZE TEST 1 - 10)</h3>
-        ${renderTTSButtons(test.passage, test.passageVi, false, showTrans)}
-      </div>
-      ${passageContainer}
-      <h3 class="card-title" style="margin-bottom:12px;">CHỌN ĐÁP ÁN A, B, C, D CHO 10 CHỖ TRỐNG</h3>
-      ${qHtml}
-    </div>
+    ${splitHtml}
   `;
 }
 
@@ -1657,57 +1887,81 @@ function renderWritingPart2() {
   const draftKey = `draft_email_${test.id}`;
   const draftVal = STATE.userAnswers[draftKey] || "";
   const wordCount = draftVal.trim() ? draftVal.trim().split(/\s+/).length : 0;
+  const tabKey = `write_${test.id}`;
+  const tab = STATE.paneTabs[tabKey] || "prompt";
+
+  const leftTabs = `
+    <div class="pane-tabs">
+      <button type="button" class="pane-tab ${tab === "prompt" ? "active" : ""}" onclick="setPaneTab('${tabKey}', 'prompt')">📋 Đề bài</button>
+      <button type="button" class="pane-tab ${tab === "sample" ? "active" : ""}" onclick="setPaneTab('${tabKey}', 'sample')">🌟 Bài mẫu</button>
+      <button type="button" class="pane-tab ${tab === "both" ? "active" : ""}" onclick="setPaneTab('${tabKey}', 'both')">📖 Cả hai</button>
+    </div>
+  `;
+
+  const promptBlock = `
+    <div class="passage-col" style="margin-bottom:10px;">
+      <h4>📋 Đề bài gốc Tiếng Anh (Prompt)</h4>
+      ${test.prompt}
+    </div>
+    <div class="passage-col vi-col">
+      <h4>🇻🇳 Dịch đề bài &amp; Yêu cầu cần có</h4>
+      ${test.promptVi}
+    </div>
+  `;
+
+  const sampleBlock = `
+    <div class="passage-col" style="background:#eff6ff; border-color:#93c5fd; margin-bottom:10px;">
+      <h4>🌟 BÀI EMAIL MẪU SIÊU NGẮN DỄ THUỘC CHO NGƯỜI MẤT GỐC</h4>
+      <div style="font-weight:700; color:#1e3a8a; font-size:0.98rem;">${test.sampleEasy}</div>
+    </div>
+    <div class="passage-col vi-col">
+      <h4>🇻🇳 Dịch nghĩa từng câu bài mẫu</h4>
+      ${test.sampleEasyVi}
+    </div>
+  `;
+
+  let leftBody = promptBlock;
+  if (tab === "sample") leftBody = sampleBlock;
+  else if (tab === "both") leftBody = `${promptBlock}<div style="height:12px;"></div>${sampleBlock}`;
+
+  const rightBody = `
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+      <b>⌨️ KHUNG TẬP GÕ EMAIL CỦA BẠN (Tự động đếm từ):</b>
+      <button class="action-btn outline" onclick="copySampleToDraft('${draftKey}', '${encodeURIComponent(test.sampleEasy)}')">📋 Chép bài mẫu để tập sửa</button>
+    </div>
+    <textarea class="practice-textarea" style="min-height:240px;" placeholder="Gõ bức thư email của bạn vào đây (Dear ...,)..."
+      oninput="updateDraftText('${draftKey}', this.value, 'wc_${test.id}', ${minW})">${draftVal}</textarea>
+    <div class="word-count-bar" id="wc_${test.id}">
+      <span>Số từ hiện tại: <b>${wordCount}</b> từ (Chuẩn bài thi: từ ${minW} - 90 từ trở lên)</span>
+      <span style="color:${wordCount >= minW ? '#16a34a' : '#d97706'};">${wordCount >= minW ? '✅ Đã đạt đủ số từ yêu cầu!' : `⚠️ Cần viết thêm cho đủ ít nhất ${minW} từ`}</span>
+    </div>
+    <div style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap;">
+      <button class="action-btn" onclick="gradePracticeWritingP2('${test.id}', '${draftKey}')">✨ Chấm điểm bài viết (LanguageTool)</button>
+    </div>
+    <div id="practiceGradeResult_${test.id}" style="margin-top:12px;"></div>
+  `;
+
+  const splitHtml = renderSplitWorkspace({
+    id: `write_${test.id}`,
+    leftTitle: "📋 ĐỀ BÀI & BÀI MẪU",
+    leftTools: `${leftTabs}${renderTTSButtons(test.sampleEasy, test.sampleEasyVi, false)}`,
+    leftBody,
+    rightTitle: "✍️ SOẠN THẢO & CHẤM ĐIỂM EMAIL",
+    rightTools: renderLayoutToggleBtn(),
+    rightBody,
+    mobileLabel: "📋 Xem đề & bài mẫu Email"
+  });
 
   return `
     ${pills}
-    <div class="card">
-      <div class="card-header">
-        <div>
-          <h3 class="card-title">${test.title}</h3>
-          <span class="badge badge-blue">${test.type} - Yêu cầu: 80 đến 90 từ trở lên (5 điểm)</span>
-        </div>
-        ${renderTTSButtons(test.sampleEasy, test.sampleEasyVi, false)}
+    <div class="score-banner">
+      <div>
+        <div class="score-text">✉️ ${test.title}</div>
+        <div style="font-size:0.86rem; color:#047857;">${test.type} · Yêu cầu: ${minW}–90 từ trở lên (5 điểm) · Vừa nhìn đề bên trái vừa gõ bài bên phải.</div>
       </div>
-
-      <div class="bilingual-passage">
-        <div class="passage-col">
-          <h4>📋 Đề bài gốc Tiếng Anh (Prompt)</h4>
-          ${test.prompt}
-        </div>
-        <div class="passage-col vi-col">
-          <h4>🇻🇳 Dịch đề bài & Yêu cầu cần có</h4>
-          ${test.promptVi}
-        </div>
-      </div>
-
-      <div class="bilingual-passage">
-        <div class="passage-col" style="background:#eff6ff; border-color:#93c5fd;">
-          <h4>🌟 BÀI EMAIL MẪU SIÊU NGẮN DỄ THUỘC CHO NGƯỜI MẤT GỐC</h4>
-          <div style="font-weight:700; color:#1e3a8a; font-size:1rem;">${test.sampleEasy}</div>
-        </div>
-        <div class="passage-col vi-col">
-          <h4>🇻🇳 Dịch nghĩa từng câu bài mẫu</h4>
-          ${test.sampleEasyVi}
-        </div>
-      </div>
-
-      <div class="practice-editor">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <b>⌨️ KHUNG TẬP GÕ EMAIL CỦA BẠN (Hãy tập gõ lại bài mẫu để nhớ mặt chữ - Tự động đếm từ):</b>
-          <button class="action-btn outline" onclick="copySampleToDraft('${draftKey}', '${encodeURIComponent(test.sampleEasy)}')">📋 Điền bài mẫu vào khung để tập sửa</button>
-        </div>
-        <textarea class="practice-textarea" placeholder="Gõ bức thư email của bạn vào đây (Dear ...,)..."
-          oninput="updateDraftText('${draftKey}', this.value, 'wc_${test.id}', ${minW})">${draftVal}</textarea>
-        <div class="word-count-bar" id="wc_${test.id}">
-          <span>Số từ hiện tại: <b>${wordCount}</b> từ (Chuẩn bài thi: từ ${minW} - 90 từ trở lên)</span>
-          <span style="color:${wordCount >= minW ? '#16a34a' : '#d97706'};">${wordCount >= minW ? '✅ Đã đạt đủ số từ yêu cầu!' : `⚠️ Cần viết thêm cho đủ ít nhất ${minW} từ`}</span>
-        </div>
-        <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap;">
-          <button class="action-btn" onclick="gradePracticeWritingP2('${test.id}', '${draftKey}')">✨ Chấm điểm bài viết (LanguageTool)</button>
-        </div>
-        <div id="practiceGradeResult_${test.id}" style="margin-top:12px;"></div>
-      </div>
+      ${renderLayoutToggleBtn()}
     </div>
+    ${splitHtml}
   `;
 }
 
@@ -1722,58 +1976,83 @@ function renderWritingPart3() {
   const draftKey = `draft_para_${test.id}`;
   const draftVal = STATE.userAnswers[draftKey] || "";
   const wordCount = draftVal.trim() ? draftVal.trim().split(/\s+/).length : 0;
+  const tabKey = `write_${test.id}`;
+  const tab = STATE.paneTabs[tabKey] || "prompt";
 
   const vocabChips = test.vocab.map(v => `<span class="word-chip" style="cursor:default;">📌 ${v}</span>`).join("");
 
+  const leftTabs = `
+    <div class="pane-tabs">
+      <button type="button" class="pane-tab ${tab === "prompt" ? "active" : ""}" onclick="setPaneTab('${tabKey}', 'prompt')">📋 Đề &amp; Từ vựng</button>
+      <button type="button" class="pane-tab ${tab === "sample" ? "active" : ""}" onclick="setPaneTab('${tabKey}', 'sample')">🌟 Đoạn mẫu</button>
+      <button type="button" class="pane-tab ${tab === "both" ? "active" : ""}" onclick="setPaneTab('${tabKey}', 'both')">📖 Cả hai</button>
+    </div>
+  `;
+
+  const promptBlock = `
+    <div class="question-box" style="background:#fffbeb; border-color:#fde047;">
+      <div class="q-title-en">📋 Đề bài: ${test.prompt}</div>
+      <div class="q-title-vi">🇻🇳 Dịch đề: ${test.promptVi} (Lưu ý: Viết liền 1 đoạn văn duy nhất ${targetDesc}, không xuống dòng!)</div>
+    </div>
+    <div class="word-bank" style="margin-bottom:0;">
+      <div class="word-bank-title">🔑 TỪ VỰNG CỐT LÕI ĂN ĐIỂM CỦA CHỦ ĐỀ NÀY:</div>
+      <div class="word-chips">${vocabChips}</div>
+    </div>
+  `;
+
+  const sampleBlock = `
+    <div class="passage-col" style="background:#eff6ff; border-color:#93c5fd; margin-bottom:10px;">
+      <h4>🌟 ĐOẠN VĂN MẪU CÂU NGẮN DỄ THUỘC (HỌC 1 ĐƯỢC 2)</h4>
+      <div style="font-weight:600; color:#1e3a8a; font-size:0.98rem; line-height:1.7;">${test.sampleEasy}</div>
+    </div>
+    <div class="passage-col vi-col">
+      <h4>🇻🇳 Dịch Tiếng Việt Từng Câu</h4>
+      <div style="line-height:1.7;">${test.sampleEasyVi}</div>
+    </div>
+  `;
+
+  let leftBody = promptBlock;
+  if (tab === "sample") leftBody = sampleBlock;
+  else if (tab === "both") leftBody = `${promptBlock}<div style="height:12px;"></div>${sampleBlock}`;
+
+  const rightBody = `
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+      <b>⌨️ KHUNG TẬP GÕ ĐOẠN VĂN (Chuẩn ${targetDesc}):</b>
+      <button class="action-btn outline" onclick="copySampleToDraft('${draftKey}', '${encodeURIComponent(test.sampleEasy)}')">📋 Chép bài mẫu xuống để tập gõ</button>
+    </div>
+    <textarea class="practice-textarea" style="min-height:260px;" placeholder="Tập gõ lại đoạn văn (${targetDesc}) vào đây..."
+      oninput="updateDraftText('${draftKey}', this.value, 'wc_${test.id}', ${minW})">${draftVal}</textarea>
+    <div class="word-count-bar" id="wc_${test.id}">
+      <span>Số từ hiện tại: <b>${wordCount}</b> từ (Yêu cầu: ${targetDesc})</span>
+      <span style="color:${wordCount >= minW ? '#16a34a' : '#d97706'};">${wordCount >= minW ? `✅ Tuyệt vời! Đã đủ từ ${minW} từ trở lên!` : `⚠️ Còn thiếu ${minW - wordCount} từ nữa để đạt mốc ${minW} từ`}</span>
+    </div>
+    <div style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap;">
+      <button class="action-btn" onclick="gradePracticeWritingP3('${test.id}', '${draftKey}')">✨ Chấm điểm bài viết (LanguageTool)</button>
+    </div>
+    <div id="practiceGradeResult_${test.id}" style="margin-top:12px;"></div>
+  `;
+
+  const splitHtml = renderSplitWorkspace({
+    id: `write_${test.id}`,
+    leftTitle: "📋 ĐỀ BÀI & BÀI MẪU ĐOẠN VĂN",
+    leftTools: `${leftTabs}${renderTTSButtons(test.sampleEasy, test.sampleEasyVi, false)}`,
+    leftBody,
+    rightTitle: "✍️ SOẠN THẢO & CHẤM ĐIỂM ĐOẠN VĂN",
+    rightTools: renderLayoutToggleBtn(),
+    rightBody,
+    mobileLabel: "📋 Xem đề & từ vựng"
+  });
+
   return `
     ${pills}
-    <div class="card">
-      <div class="card-header">
-        <div>
-          <h3 class="card-title">${test.title}</h3>
-          <span class="badge badge-green">15 Điểm Viết + Dùng chung cho Phần 2 Thi Nói!</span>
-        </div>
-        ${renderTTSButtons(test.sampleEasy, test.sampleEasyVi, false)}
+    <div class="score-banner">
+      <div>
+        <div class="score-text">📝 ${test.title}</div>
+        <div style="font-size:0.86rem; color:#047857;">15 Điểm Viết + Dùng chung cho Phần 2 Thi Nói · Nhìn đề &amp; từ vựng bên trái, viết bài ngay bên phải.</div>
       </div>
-
-      <div class="question-box" style="background:#fffbeb; border-color:#fde047;">
-        <div class="q-title-en">📋 Đề bài: ${test.prompt}</div>
-        <div class="q-title-vi">🇻🇳 Dịch đề: ${test.promptVi} (Lưu ý: Viết liền 1 đoạn văn duy nhất ${targetDesc}, không xuống dòng!)</div>
-      </div>
-
-      <div class="bilingual-passage">
-        <div class="passage-col" style="background:#eff6ff; border-color:#93c5fd;">
-          <h4>🌟 ĐOẠN VĂN MẪU CÂU NGẮN DỄ THUỘC (HỌC 1 ĐƯỢC 2)</h4>
-          <div style="font-weight:600; color:#1e3a8a; font-size:0.98rem; line-height:1.7;">${test.sampleEasy}</div>
-        </div>
-        <div class="passage-col vi-col">
-          <h4>🇻🇳 Dịch Tiếng Việt Từng Câu</h4>
-          <div style="line-height:1.7;">${test.sampleEasyVi}</div>
-        </div>
-      </div>
-
-      <div class="word-bank">
-        <div class="word-bank-title">🔑 TỪ VỰNG CỐT LÕI ĂN ĐIỂM CỦA CHỦ ĐỀ NÀY:</div>
-        <div class="word-chips">${vocabChips}</div>
-      </div>
-
-      <div class="practice-editor">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <b>⌨️ KHUNG TẬP GÕ ĐOẠN VĂN (Tự động đếm từ chuẩn ${targetDesc}):</b>
-          <button class="action-btn outline" onclick="copySampleToDraft('${draftKey}', '${encodeURIComponent(test.sampleEasy)}')">📋 Chép bài mẫu xuống để tập gõ</button>
-        </div>
-        <textarea class="practice-textarea" style="min-height:160px;" placeholder="Tập gõ lại đoạn văn (${targetDesc}) vào đây..."
-          oninput="updateDraftText('${draftKey}', this.value, 'wc_${test.id}', ${minW})">${draftVal}</textarea>
-        <div class="word-count-bar" id="wc_${test.id}">
-          <span>Số từ hiện tại: <b>${wordCount}</b> từ (Yêu cầu: ${targetDesc})</span>
-          <span style="color:${wordCount >= minW ? '#16a34a' : '#d97706'};">${wordCount >= minW ? `✅ Tuyệt vời! Đã đủ từ ${minW} từ trở lên!` : `⚠️ Còn thiếu ${minW - wordCount} từ nữa để đạt mốc ${minW} từ`}</span>
-        </div>
-        <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap;">
-          <button class="action-btn" onclick="gradePracticeWritingP3('${test.id}', '${draftKey}')">✨ Chấm điểm bài viết (LanguageTool)</button>
-        </div>
-        <div id="practiceGradeResult_${test.id}" style="margin-top:12px;"></div>
-      </div>
+      ${renderLayoutToggleBtn()}
     </div>
+    ${splitHtml}
   `;
 }
 
@@ -1906,65 +2185,79 @@ function renderSpeakingTest(test) {
     }, false);
   }).join("");
 
-  return `
-    <div class="card">
-      <div class="card-header">
-        <h2 class="card-title">🗣️ ${test.title}</h2>
-        <span class="badge badge-blue">Bấm Giọng Nữ VN hoặc Giọng Nam VN để nghe và đọc nhại theo!</span>
-      </div>
-
-      <h3 class="card-title" style="margin-bottom:12px;">PHẦN 1: PHỎNG VẤN CÁ NHÂN - INTERVIEW (7 Câu hỏi - 2-3 phút)</h3>
-      ${p1Html}
+  const speakTabKey = `speak_p2_${test.id}`;
+  const speakTab = STATE.paneTabs[speakTabKey] || "prompt";
+  const speakLeftTabs = `
+    <div class="pane-tabs">
+      <button type="button" class="pane-tab ${speakTab === "prompt" ? "active" : ""}" onclick="setPaneTab('${speakTabKey}', 'prompt')">📋 Đề bốc thăm</button>
+      <button type="button" class="pane-tab ${speakTab === "sample" ? "active" : ""}" onclick="setPaneTab('${speakTabKey}', 'sample')">🎙️ Bài nói mẫu</button>
+      <button type="button" class="pane-tab ${speakTab === "both" ? "active" : ""}" onclick="setPaneTab('${speakTabKey}', 'both')">📖 Cả hai</button>
     </div>
-
-    <div class="card">
-      <div class="card-header">
-        <div>
-          <h3 class="card-title">PHẦN 2: NÓI CHỦ ĐỀ - LONG TURN (5 phút - Trùng chủ đề Viết Đoạn Văn!)</h3>
-          <span class="badge badge-green">Học thuộc đoạn này dùng được cho cả bài Viết 15 điểm</span>
-        </div>
-        ${renderTTSButtons(test.part2.sampleSpeech, test.part2.sampleSpeechVi, false)}
-      </div>
-
-      <div class="question-box" style="background:#fffbeb; border-color:#fde047;">
-        <div class="q-title-en" style="white-space:pre-line;">📋 Đề bài bốc thăm:\n${test.part2.prompt}</div>
-        <div class="q-title-vi" style="white-space:pre-line; margin-top:6px;">🇻🇳 Dịch đề:\n${test.part2.promptVi}</div>
-      </div>
-
-      <div class="bilingual-passage">
-        <div class="passage-col" style="background:#eff6ff; border-color:#93c5fd;">
-          <h4>🎙️ BÀI NÓI MẪU CÂU NGẮN DỄ ĐỌC NHẤT</h4>
-          <div style="font-weight:700; color:#1e3a8a; line-height:1.7;">${test.part2.sampleSpeech}</div>
-        </div>
-        ${STATE.showBilingual ? `<div class="passage-col vi-col">
-          <h4>Dịch nghĩa</h4>
-          <div style="line-height:1.7;">${test.part2.sampleSpeechVi}</div>
-        </div>` : ""}
-      </div>
+  `;
+  const speakPromptBlock = `
+    <div class="question-box" style="background:#fffbeb; border-color:#fde047; margin-bottom:0;">
+      <div class="q-title-en" style="white-space:pre-line;">📋 Đề bài bốc thăm:\n${test.part2.prompt}</div>
+      ${STATE.showBilingual ? `<div class="q-title-vi" style="white-space:pre-line; margin-top:6px;">🇻🇳 Dịch đề:\n${test.part2.promptVi}</div>` : ""}
     </div>
-
-    <div class="card">
-      <div class="card-header">
-        <h3 class="card-title">PHẦN 3: THẢO LUẬN MỞ RỘNG - TWO-WAY DISCUSSION (3-4 phút)</h3>
-      </div>
-      ${p3Html}
+  `;
+  const speakSampleBlock = `
+    <div class="passage-col" style="background:#eff6ff; border-color:#93c5fd; margin-bottom:10px;">
+      <h4>🎙️ BÀI NÓI MẪU CÂU NGẮN DỄ ĐỌC NHẤT</h4>
+      <div style="font-weight:700; color:#1e3a8a; line-height:1.7;">${test.part2.sampleSpeech}</div>
     </div>
+    ${STATE.showBilingual ? `<div class="passage-col vi-col">
+      <h4>🇻🇳 Dịch nghĩa bài nói mẫu</h4>
+      <div style="line-height:1.7;">${test.part2.sampleSpeechVi}</div>
+    </div>` : ""}
+  `;
+  let speakLeftBody = speakPromptBlock;
+  if (speakTab === "sample") speakLeftBody = speakSampleBlock;
+  else if (speakTab === "both") speakLeftBody = `${speakPromptBlock}<div style="height:10px;"></div>${speakSampleBlock}`;
 
-    <div class="card">
-      <div class="card-header">
-        <h3 class="card-title">🎤 TẬP NÓI & CHẤM ĐIỂM TỰ ĐỘNG (PHẦN 2 - LONG TURN)</h3>
-      </div>
+  const speakP2Split = renderSplitWorkspace({
+    id: `speak_p2_${test.id}`,
+    leftTitle: "PHẦN 2: NÓI CHỦ ĐỀ - LONG TURN (5 phút)",
+    leftTools: `${speakLeftTabs}${renderTTSButtons(test.part2.sampleSpeech, test.part2.sampleSpeechVi, false)}`,
+    leftBody: speakLeftBody,
+    rightTitle: "🎤 TẬP NÓI & CHẤM ĐIỂM TỰ ĐỘNG",
+    rightTools: renderLayoutToggleBtn(),
+    rightBody: `
       <div class="rec-box">
         <div class="rec-controls">
           <button id="practiceSpeakBtn_${test.id}" class="rec-btn" onclick="togglePracticeSpeakRecord('${test.id}')">🎤 Bắt đầu nói thử</button>
           <button class="action-btn" onclick="gradePracticeSpeakingP2('${test.id}')">✨ Chấm điểm bài nói</button>
           <span id="practiceSpeakStatus_${test.id}" class="rec-status">Bấm Ghi âm để nói hoặc tự gõ nội dung bên dưới</span>
         </div>
-        <textarea id="practiceSpeakTa_${test.id}" class="live-transcript" placeholder="Nội dung bạn nói sẽ hiện tại đây..."
+        <textarea id="practiceSpeakTa_${test.id}" class="live-transcript" style="min-height:180px;" placeholder="Nội dung bạn nói sẽ hiện tại đây..."
           oninput="updatePracticeSpeakText('${test.id}', this.value)">${(STATE.userAnswers[`speak_practice_${test.id}`] || "").replace(/</g, "&lt;")}</textarea>
         <div id="practiceSpeakAudio_${test.id}" style="margin-top:8px;"></div>
       </div>
       <div id="practiceSpeakGrade_${test.id}" style="margin-top:12px;"></div>
+    `,
+    mobileLabel: "📋 Xem đề & bài nói mẫu"
+  });
+
+  return `
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">🗣️ ${test.title}</h2>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          ${renderLayoutToggleBtn()}
+          <span class="badge badge-blue">Bấm Giọng Nữ hoặc Giọng Nam để nghe và đọc nhại theo!</span>
+        </div>
+      </div>
+
+      <h3 class="card-title" style="margin-bottom:12px;">PHẦN 1: PHỎNG VẤN CÁ NHÂN - INTERVIEW (7 Câu hỏi - 2-3 phút)</h3>
+      ${p1Html}
+    </div>
+
+    ${speakP2Split}
+
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title">PHẦN 3: THẢO LUẬN MỞ RỘNG - TWO-WAY DISCUSSION (3-4 phút)</h3>
+      </div>
+      ${p3Html}
     </div>
 
     <div class="card">
