@@ -33,6 +33,7 @@
     selectedMode: "full",
     timeMode: "standard",
     limitListening2x: true,
+    shuffleQuestions: true,
     customReadP1Idx: null,
     customReadP2Idx: null,
     accent: "us",
@@ -251,6 +252,192 @@
     return arr[Math.floor(Math.random() * arr.length)];
   }
 
+  function cloneJson(obj) {
+    return JSON.parse(JSON.stringify(obj));
+  }
+
+  function shuffleArray(arr, rng = Math.random) {
+    const out = arr.slice();
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = out[i];
+      out[i] = out[j];
+      out[j] = tmp;
+    }
+    return out;
+  }
+
+  function renumberTextPrefix(str, newNum) {
+    if (!str) return str;
+    const s = String(str);
+    if (/^\d+\.\s+/.test(s)) return s.replace(/^\d+\.\s+/, `${newNum}. `);
+    if (/^Câu\s+\d+\s*:/i.test(s)) return s.replace(/^Câu\s+\d+\s*:/i, `Câu ${newNum}:`);
+    return s;
+  }
+
+  function rewriteAnswerLetterHint(str, newKey) {
+    if (!str) return str;
+    return String(str)
+      .replace(/(->\s*Chọn\s+)[A-E](\b\.?)/gi, `$1${newKey}$2`)
+      .replace(/(\bchọn\s+)[A-E](\s*\()/gi, `$1${newKey}$2`);
+  }
+
+  function shuffleMCQOptions(q, letters, rng) {
+    const parsed = (q.options || []).map(raw => {
+      const origKey = typeof raw === "string" ? raw.trim().charAt(0) : raw.key;
+      const fullText = typeof raw === "string" ? raw.trim() : String(raw.text || "").trim();
+      const body = fullText.replace(/^[A-E]\.\s*/, "").trim();
+      return { origKey, body };
+    });
+    const shuffled = shuffleArray(parsed, rng);
+    let newAnswer = q.answer;
+    q.options = shuffled.map((item, idx) => {
+      const newKey = letters[idx] || item.origKey;
+      if (item.origKey === q.answer) newAnswer = newKey;
+      return {
+        key: newKey,
+        origKey: item.origKey,
+        text: `${newKey}. ${item.body}`
+      };
+    });
+    q.origAnswer = q.answer;
+    q.answer = newAnswer;
+    if (q.explanation) q.explanation = rewriteAnswerLetterHint(q.explanation, newAnswer);
+    if (q.tip) q.tip = rewriteAnswerLetterHint(q.tip, newAnswer);
+    return q;
+  }
+
+  function applyExamShuffling(examData, rng = Math.random) {
+    // 1. Listening: trộn thứ tự câu Part 1 (giữ nguyên A/B/C trong tranh) + trộn câu & đáp án Part 2
+    if (examData.listening) {
+      const l = examData.listening;
+      if (Array.isArray(l.part1)) {
+        l.part1 = shuffleArray(l.part1, rng).map((q, idx) => {
+          const newNum = idx + 1;
+          q.origQNum = q.qNum;
+          q.qNum = newNum;
+          q.question = renumberTextPrefix(q.question, newNum);
+          q.questionVi = renumberTextPrefix(q.questionVi, newNum);
+          return q;
+        });
+      }
+      if (Array.isArray(l.part2)) {
+        l.part2 = shuffleArray(l.part2, rng).map((q, idx) => {
+          const newNum = 8 + idx;
+          q.origQNum = q.qNum;
+          q.qNum = newNum;
+          q.question = renumberTextPrefix(q.question, newNum);
+          q.questionVi = renumberTextPrefix(q.questionVi, newNum);
+          return shuffleMCQOptions(q, ["A", "B", "C"], rng);
+        });
+      }
+    }
+
+    // 2. Reading: trộn câu & đáp án Part 1–5 (giữ nguyên đánh số ô trống (1)–(10) Part 5 để khớp đoạn văn)
+    if (examData.reading) {
+      const r = examData.reading;
+      if (r.p1 && Array.isArray(r.p1.questions)) {
+        r.p1.questions = shuffleArray(r.p1.questions, rng).map((q, idx) => {
+          const newNum = idx + 1;
+          q.origQNum = q.qNum;
+          q.qNum = newNum;
+          return shuffleMCQOptions(q, ["A", "B", "C"], rng);
+        });
+      }
+      if (r.p2 && Array.isArray(r.p2.passages) && Array.isArray(r.p2.questions)) {
+        const letters = ["A", "B", "C", "D", "E"];
+        const oldToNew = {};
+        r.p2.passages = shuffleArray(r.p2.passages, rng).map((p, idx) => {
+          const newKey = letters[idx] || p.key;
+          oldToNew[p.key] = newKey;
+          p.origKey = p.key;
+          p.key = newKey;
+          p.title = String(p.title || "").replace(/^[A-E]\.\s*/, `${newKey}. `);
+          return p;
+        });
+        r.p2.questions = shuffleArray(r.p2.questions, rng).map((q, idx) => {
+          const newNum = idx + 1;
+          q.origQNum = q.qNum;
+          q.qNum = newNum;
+          q.text = renumberTextPrefix(q.text, newNum);
+          q.textVi = renumberTextPrefix(q.textVi, newNum);
+          q.origAnswer = q.answer;
+          q.answer = oldToNew[q.answer] || q.answer;
+          if (q.explanation) q.explanation = rewriteAnswerLetterHint(q.explanation, q.answer);
+          return q;
+        });
+      }
+      if (r.p3 && Array.isArray(r.p3.questions)) {
+        r.p3.questions = shuffleArray(r.p3.questions, rng).map((q, idx) => {
+          const newNum = idx + 1;
+          q.origQNum = q.qNum;
+          q.qNum = newNum;
+          q.text = renumberTextPrefix(q.text, newNum);
+          q.textVi = renumberTextPrefix(q.textVi, newNum);
+          return q;
+        });
+      }
+      if (r.p4 && Array.isArray(r.p4.questions)) {
+        r.p4.questions = shuffleArray(r.p4.questions, rng).map((q, idx) => {
+          const newNum = idx + 1;
+          q.origQNum = q.qNum;
+          q.qNum = newNum;
+          q.question = renumberTextPrefix(q.question, newNum);
+          q.questionVi = renumberTextPrefix(q.questionVi, newNum);
+          return shuffleMCQOptions(q, ["A", "B", "C", "D"], rng);
+        });
+      }
+      if (r.p5 && Array.isArray(r.p5.questions)) {
+        r.p5.questions = r.p5.questions.map(q => {
+          q.origQNum = q.qNum;
+          return shuffleMCQOptions(q, ["A", "B", "C", "D"], rng);
+        });
+      }
+    }
+
+    // 3. Writing Part 1: trộn thứ tự 5 câu viết lại câu
+    if (examData.writing && examData.writing.p1 && Array.isArray(examData.writing.p1.questions)) {
+      examData.writing.p1.questions = shuffleArray(examData.writing.p1.questions, rng).map((q, idx) => {
+        const newNum = idx + 1;
+        q.origQNum = q.qNum;
+        q.qNum = newNum;
+        q.original = renumberTextPrefix(q.original, newNum);
+        q.originalVi = renumberTextPrefix(q.originalVi, newNum);
+        return q;
+      });
+    }
+
+    // 4. Speaking Part 1 (giữ câu 1 làm quen, trộn câu 2–7) & Part 3 (trộn 2 câu thảo luận)
+    if (examData.speaking) {
+      const s = examData.speaking;
+      if (Array.isArray(s.part1) && s.part1.length > 1) {
+        const first = s.part1[0];
+        const rest = shuffleArray(s.part1.slice(1), rng).map((item, idx) => {
+          const newNum = idx + 2;
+          return {
+            ...item,
+            q: renumberTextPrefix(item.q, newNum),
+            qVi: renumberTextPrefix(item.qVi, newNum)
+          };
+        });
+        s.part1 = [first, ...rest];
+      }
+      if (Array.isArray(s.part3) && s.part3.length > 1) {
+        s.part3 = shuffleArray(s.part3, rng).map((item, idx) => {
+          const newNum = idx + 1;
+          return {
+            ...item,
+            q: renumberTextPrefix(item.q, newNum),
+            qVi: renumberTextPrefix(item.qVi, newNum)
+          };
+        });
+      }
+    }
+
+    examData.isShuffled = true;
+    return examData;
+  }
+
   function assembleExam(examKey, mode, opts = {}) {
     const isRandom = examKey === "random";
     let idx = 0;
@@ -259,7 +446,7 @@
       idx = m ? Math.max(0, Math.min(9, parseInt(m[1], 10) - 1)) : 0;
     }
 
-    const listening = isRandom ? pickRandom(LISTENING_TESTS) : LISTENING_TESTS[idx];
+    const listening = cloneJson(isRandom ? pickRandom(LISTENING_TESTS) : LISTENING_TESTS[idx]);
     const p1Idx = opts.customReadP1Idx !== null && opts.customReadP1Idx !== undefined
       ? opts.customReadP1Idx
       : (isRandom ? Math.floor(Math.random() * READING_PART1_TESTS.length) : idx % READING_PART1_TESTS.length);
@@ -268,39 +455,47 @@
       : (isRandom ? Math.floor(Math.random() * READING_PART2_TESTS.length) : idx % READING_PART2_TESTS.length);
 
     const reading = {
-      p1: READING_PART1_TESTS[p1Idx % READING_PART1_TESTS.length],
-      p2: READING_PART2_TESTS[p2Idx % READING_PART2_TESTS.length],
-      p3: isRandom ? pickRandom(READING_PART3_TESTS) : READING_PART3_TESTS[idx],
-      p4: isRandom ? pickRandom(READING_PART4_TESTS) : READING_PART4_TESTS[idx],
-      p5: isRandom ? pickRandom(READING_PART5_TESTS) : READING_PART5_TESTS[idx]
+      p1: cloneJson(READING_PART1_TESTS[p1Idx % READING_PART1_TESTS.length]),
+      p2: cloneJson(READING_PART2_TESTS[p2Idx % READING_PART2_TESTS.length]),
+      p3: cloneJson(isRandom ? pickRandom(READING_PART3_TESTS) : READING_PART3_TESTS[idx]),
+      p4: cloneJson(isRandom ? pickRandom(READING_PART4_TESTS) : READING_PART4_TESTS[idx]),
+      p5: cloneJson(isRandom ? pickRandom(READING_PART5_TESTS) : READING_PART5_TESTS[idx])
     };
 
     const writing = {
-      p1: isRandom ? pickRandom(WRITING_PART1_TESTS) : WRITING_PART1_TESTS[idx],
-      p2: isRandom ? pickRandom(WRITING_PART2_TESTS) : WRITING_PART2_TESTS[idx],
-      p3: isRandom ? pickRandom(WRITING_PART3_TESTS) : WRITING_PART3_TESTS[idx]
+      p1: cloneJson(isRandom ? pickRandom(WRITING_PART1_TESTS) : WRITING_PART1_TESTS[idx]),
+      p2: cloneJson(isRandom ? pickRandom(WRITING_PART2_TESTS) : WRITING_PART2_TESTS[idx]),
+      p3: cloneJson(isRandom ? pickRandom(WRITING_PART3_TESTS) : WRITING_PART3_TESTS[idx])
     };
 
-    const speaking = isRandom ? pickRandom(SPEAKING_TESTS) : SPEAKING_TESTS[idx];
+    const speaking = cloneJson(isRandom ? pickRandom(SPEAKING_TESTS) : SPEAKING_TESTS[idx]);
     // Tìm bài Writing P3 khớp chủ đề với Speaking để lấy danh sách vocab chấm Speaking Part 2
-    const speakIdx = SPEAKING_TESTS.indexOf(speaking);
-    const matchingWritingP3ForSpeaking = speakIdx >= 0 ? WRITING_PART3_TESTS[speakIdx] : writing.p3;
+    const speakIdx = isRandom
+      ? SPEAKING_TESTS.findIndex(st => st.id === speaking.id)
+      : idx;
+    const matchingWritingP3ForSpeaking = speakIdx >= 0 ? cloneJson(WRITING_PART3_TESTS[speakIdx]) : cloneJson(writing.p3);
 
     const modeCfg = MODE_CONFIG[mode] || MODE_CONFIG.full;
 
-    return {
+    const examData = {
       examKey,
       title: isRandom ? "Đề Trộn Ngẫu Nhiên" : `Bộ Đề Thi Thử Số ${idx + 1 < 10 ? "0" + (idx + 1) : idx + 1}`,
       mode: modeCfg.id,
       skills: [...modeCfg.skills],
       maxScore: modeCfg.maxScore,
       baseMinutes: modeCfg.minutes,
+      isShuffled: false,
       listening,
       reading,
       writing,
       speaking,
       matchingWritingP3ForSpeaking
     };
+
+    if (opts.shuffleQuestions) {
+      applyExamShuffling(examData, opts.rng || Math.random);
+    }
+    return examData;
   }
 
   // ==================== 4. LỊCH SỬ LÀM BÀI (LOCALSTORAGE) ====================
@@ -557,7 +752,7 @@
           userAns: u,
           isCorrect: ok,
           qType: "mcq",
-          feedbackKey: `${r.p1.id}_${q.qNum}`
+          feedbackKey: `${r.p1.id}_${q.origQNum || q.qNum}`
         });
       });
       r.p2.questions.forEach(q => {
@@ -607,7 +802,7 @@
           userAns: u,
           isCorrect: ok,
           qType: "mcq",
-          feedbackKey: `${r.p4.id}_${q.qNum}`,
+          feedbackKey: `${r.p4.id}_${q.origQNum || q.qNum}`,
           passage: r.p4.passage,
           passageVi: r.p4.passageVi
         });
@@ -625,7 +820,7 @@
           userAns: u,
           isCorrect: ok,
           qType: "cloze",
-          feedbackKey: `${r.p5.id}_${q.qNum}`,
+          feedbackKey: `${r.p5.id}_${q.origQNum || q.qNum}`,
           passage: r.p5.passage,
           passageVi: r.p5.passageVi
         });
@@ -777,6 +972,10 @@
     EXAM_STATE.limitListening2x = Boolean(checked);
   };
 
+  global.toggleShuffleQuestions = function (checked) {
+    EXAM_STATE.shuffleQuestions = Boolean(checked);
+  };
+
   global.setCustomReadP1 = function (val) {
     EXAM_STATE.customReadP1Idx = val === "" ? null : parseInt(val, 10);
   };
@@ -799,7 +998,8 @@
 
     const ed = assembleExam(EXAM_STATE.selectedExamKey, EXAM_STATE.selectedMode, {
       customReadP1Idx: EXAM_STATE.customReadP1Idx,
-      customReadP2Idx: EXAM_STATE.customReadP2Idx
+      customReadP2Idx: EXAM_STATE.customReadP2Idx,
+      shuffleQuestions: EXAM_STATE.shuffleQuestions
     });
 
     const mult = TIME_MULTIPLIER[EXAM_STATE.timeMode].mult;
@@ -1241,9 +1441,11 @@
       const icon = EXAM_STATE.timeMode === "unlimited" ? "⏱" : "⏳";
       const vc = EXAM_STATE.violationCount;
       const vCls = vc === 0 ? "ok" : (vc <= 3 ? "warn" : "danger");
+      const shuffledTag = EXAM_STATE.examData && EXAM_STATE.examData.isShuffled ? `<span class="exam-badge purple">🔀 Đã trộn câu</span>` : "";
       box.innerHTML = `
         <span id="timerPill" class="timer-pill">${icon} <span id="timerDisplay">${EXAM_STATE.timeMode === "unlimited" ? formatTime(EXAM_STATE.totalElapsedSec) : formatTime(EXAM_STATE.remainingSec)}</span></span>
         <span id="headerProgressText" class="exam-badge">${prog.done}/${prog.total} mục</span>
+        ${shuffledTag}
         <span id="proctorBadge" class="proctor-badge ${vCls}">🛡️ Cảnh báo: ${vc}/${MAX_VIOLATIONS}</span>
         <button class="action-btn" style="padding:5px 12px; font-size:0.82rem; background:#dc2626;" onclick="submitExam(false)">Nộp bài</button>
       `;
@@ -1369,6 +1571,13 @@
         </div>
 
         <div class="rule-toggles">
+          <label class="rule-toggle-item">
+            <input type="checkbox" ${EXAM_STATE.shuffleQuestions ? "checked" : ""} onchange="toggleShuffleQuestions(this.checked)" />
+            <div>
+              <b>🔀 Trộn câu hỏi &amp; đáp án (chống học vẹt)</b>
+              <div style="font-size:0.8rem; color:#64748b;">Tự động đảo thứ tự câu hỏi và vị trí A/B/C/D ở Nghe P1–P2, Đọc P1–P5, Viết P1, Nói P1/P3 mỗi lần thi.</div>
+            </div>
+          </label>
           <label class="rule-toggle-item">
             <input type="checkbox" ${EXAM_STATE.limitListening2x ? "checked" : ""} onchange="toggleListen2x(this.checked)" />
             <div>
@@ -2270,6 +2479,7 @@
 
   function parseReviewOption(raw) {
     const key = typeof raw === "string" ? raw.trim().charAt(0) : raw.key;
+    const origKey = (raw && typeof raw === "object" && raw.origKey) ? raw.origKey : key;
     const full = typeof raw === "string" ? raw.trim() : String(raw.text || "").trim();
     let en = full;
     let vi = "";
@@ -2278,7 +2488,7 @@
       en = full.slice(0, match.index).trim();
       vi = match[1].replace(/\s*-?\s*(ĐÚNG|SAI)!?$/i, "").trim();
     }
-    return { key, en, vi };
+    return { key, origKey, en, vi };
   }
 
   function splitReviewSentences(passage) {
@@ -2760,8 +2970,8 @@
         `;
       } else {
         const wrongText = hasAnswered && userOpt
-          ? (wrongReasonMap && wrongReasonMap[userOpt.key]
-              ? wrongReasonMap[userOpt.key]
+          ? (wrongReasonMap && wrongReasonMap[userOpt.origKey]
+              ? wrongReasonMap[userOpt.origKey]
               : (it.skill === "listening"
                   ? `Phương án bạn chọn (${B1Grader.escapeHtml(userOpt.en)}) là bẫy nghe lướt / không khớp lời thoại thực tế bên dưới.`
                   : `Phương án bạn chọn không khớp thông tin trong bài.`))
@@ -2785,7 +2995,7 @@
       const otherWrongItems = wrongReasonMap
         ? parsedOpts
             .filter(o => o.key !== q.answer && (!hasAnswered || o.key !== it.userAns))
-            .map(o => `<li><b>${B1Grader.escapeHtml(o.en)}</b>: ${wrongReasonMap[o.key] || "Không khớp nội dung bài đọc."}</li>`)
+            .map(o => `<li><b>${B1Grader.escapeHtml(o.en)}</b>: ${wrongReasonMap[o.origKey] || "Không khớp nội dung bài đọc."}</li>`)
             .join("")
         : "";
 
@@ -3119,6 +3329,7 @@
     isTouchMobileDevice,
     stripViHints,
     assembleExam,
+    applyExamShuffling,
     buildListeningP3AudioText,
     normalizeBlankAnswer,
     recordExamViolation,
