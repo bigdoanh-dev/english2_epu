@@ -973,6 +973,8 @@ function renderReadingMCQBox(stateKey, feedbackKey, q, options = {}) {
         ${q.noAudio ? "" : renderTTSButtons(audioSource, audioVi, false, showFeedback)}
       </div>
 
+      ${q.image ? `<div class="q-image-wrap"><img src="${q.image}" alt="Question ${q.qNum}" loading="lazy" /></div>` : ``}
+
       ${q.signText ? `
         <div class="transcript-box" style="margin-bottom:10px; background:#f8fafc;">
           <div class="transcript-en"><b>📌 Nội dung biển báo/tin nhắn:</b> ${q.signText}</div>
