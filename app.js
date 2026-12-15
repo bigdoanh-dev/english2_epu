@@ -1033,6 +1033,7 @@ function renderReadingQuickJumpBar(questions, prefix) {
 function renderReadingToolbar(testId, prefix, answered, total, allowPassageTrans = true) {
   const showTrans = Boolean(STATE.readingShowTrans[testId]);
   const isReviewAll = Boolean(STATE.readingReviewAll[testId]);
+  const guidePart = /^p[1-5]$/.test(STATE.readingPart) ? STATE.readingPart : "p1";
   return `
     <div class="reading-toolbar">
       ${allowPassageTrans ? renderLayoutToggleBtn() : ``}
@@ -1044,6 +1045,7 @@ function renderReadingToolbar(testId, prefix, answered, total, allowPassageTrans
       <button class="action-btn outline ${isReviewAll ? "active-trans" : ""}" onclick="toggleReadingReviewAll('${testId}')">
         ${isReviewAll ? "🙈 Ẩn đáp án xem trước" : "👁️ Xem đáp án cả đề"}
       </button>
+      <button class="action-btn outline" onclick="openReadingGuide('${guidePart}')">💡 Mẹo phần này</button>
       <button class="action-btn" style="background:#dc2626;" onclick="resetTestAnswers('${prefix}', '${testId}')">🔄 Làm lại đề này</button>
     </div>
   `;
@@ -1217,6 +1219,30 @@ window.selectReadingPart = function(part) {
   renderMainContent();
 };
 
+window.scrollToReadingGuideSection = function(sectionId) {
+  const el = document.getElementById(sectionId);
+  if (el && typeof el.scrollIntoView === "function") {
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+};
+
+window.openReadingGuide = function(partId) {
+  stopSpeech();
+  STATE.readingPart = "overview";
+  renderMainContent();
+  setTimeout(() => {
+    const targetId = partId && /^p[1-5]$/.test(partId) ? `rg_section_${partId}` : "rg_timeplan";
+    const sectionEl = document.getElementById(targetId);
+    if (sectionEl) {
+      if (typeof sectionEl.scrollIntoView === "function") {
+        sectionEl.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      const exBox = sectionEl.querySelector("details.rg-example-box");
+      if (exBox) exBox.open = true;
+    }
+  }, 40);
+};
+
 window.selectReadingTestIdx = function(idx) {
   stopSpeech();
   STATE.readingTestIdx = idx;
@@ -1255,25 +1281,205 @@ function renderReadingSection() {
   return `<div class="sub-nav">${partNav}</div>${content}`;
 }
 
+function escapeGuideHtml(str) {
+  if (typeof B1Grader !== "undefined" && typeof B1Grader.escapeHtml === "function") {
+    return B1Grader.escapeHtml(String(str ?? ""));
+  }
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 function renderReadingOverview() {
-  const cards = READING_OVERVIEW.structure.map(s => `
-    <div class="question-box" style="border-left:4px solid var(--secondary);">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-        <b style="font-size:1.05rem; color:var(--secondary);">${s.part}</b>
-        <span class="badge badge-purple">${s.points}</span>
+  const esc = escapeGuideHtml;
+  const timePlan = Array.isArray(READING_OVERVIEW.timePlan) ? READING_OVERVIEW.timePlan : [];
+  const goldenRules = Array.isArray(READING_OVERVIEW.goldenRules) ? READING_OVERVIEW.goldenRules : [];
+  const structure = Array.isArray(READING_OVERVIEW.structure) ? READING_OVERVIEW.structure : [];
+  const synonymTable = Array.isArray(READING_OVERVIEW.synonymTable) ? READING_OVERVIEW.synonymTable : [];
+  const part5Patterns = Array.isArray(READING_OVERVIEW.part5Patterns) ? READING_OVERVIEW.part5Patterns : [];
+
+  const timePlanHtml = timePlan.map(item => `
+    <div class="rg-priority-item">
+      <div class="rg-priority-top">
+        <span class="rg-priority-num">Ưu tiên #${item.order}</span>
+        <span class="rg-meta-chip green">${esc(item.points)}</span>
+        <span class="rg-meta-chip blue">${esc(item.time)}</span>
       </div>
-      <p style="margin-bottom:6px;"><b>Định dạng:</b> ${s.format}</p>
-      <p style="color:#b45309; background:#fffbeb; padding:8px 12px; border-radius:8px; font-weight:600;">💡 ${s.tip}</p>
+      <div class="rg-priority-title">${esc(item.label)}</div>
+      <div class="rg-priority-reason">${esc(item.reason)}</div>
+      <div class="rg-priority-actions rg-no-print">
+        <button type="button" class="q-jump-pill" onclick="scrollToReadingGuideSection('rg_section_${esc(item.partId)}')">📖 Xem cách làm</button>
+        <button type="button" class="q-jump-pill" onclick="selectReadingPart('${esc(item.partId)}')">👉 Luyện ngay</button>
+      </div>
     </div>
   `).join("");
 
-  return `
-    <div class="card">
-      <div class="card-header">
-        <h2 class="card-title">${READING_OVERVIEW.title}</h2>
-        <span class="badge badge-blue">35 câu / 30 điểm</span>
+  const rulesHtml = goldenRules.map(rule => `
+    <div class="rg-rule-card">
+      <div class="rg-rule-title">${esc(rule.title)}</div>
+      <p class="rg-rule-desc">${esc(rule.desc)}</p>
+    </div>
+  `).join("");
+
+  const partCardsHtml = structure.map(s => {
+    const partId = s.id || "";
+    const stepsList = Array.isArray(s.steps) && s.steps.length
+      ? `<div class="rg-subblock-title">🪜 Quy trình làm bài từng bước:</div>
+         <ol class="rg-steps-list">${s.steps.map(st => `<li>${esc(st)}</li>`).join("")}</ol>`
+      : "";
+    const trapsList = Array.isArray(s.traps) && s.traps.length
+      ? `<div class="rg-traps-box">
+           <div class="rg-subblock-title danger">⚠️ Bẫy hay gặp (phải né):</div>
+           <ul>${s.traps.map(tr => `<li>${esc(tr)}</li>`).join("")}</ul>
+         </div>`
+      : "";
+    const ex = s.example;
+    const exampleHtml = ex ? `
+      <details class="rg-example-box" ${partId === "p1" ? "open" : ""}>
+        <summary>🎯 Ví dụ thực chiến từ đề cương (${esc(ex.source)}) — bấm để xem phân tích từng bước</summary>
+        <div class="rg-example-body">
+          <div class="rg-example-quote">
+            <div><b>Đề bài:</b> ${esc(ex.prompt)}</div>
+            ${ex.promptVi ? `<div class="rg-example-vi">🇻🇳 <b>Hiểu nhanh:</b> ${esc(ex.promptVi)}</div>` : ""}
+          </div>
+          ${Array.isArray(ex.walkthrough) && ex.walkthrough.length ? `
+            <div class="rg-example-steps">
+              <b>🔍 Cách suy luận:</b>
+              <ul>${ex.walkthrough.map(w => `<li>${esc(w)}</li>`).join("")}</ul>
+            </div>` : ""}
+          ${Array.isArray(ex.wrongElimination) && ex.wrongElimination.length ? `
+            <div class="rg-example-elim">
+              <b>🚫 Loại đáp án bẫy:</b>
+              <ul>${ex.wrongElimination.map(e => `<li>${esc(e)}</li>`).join("")}</ul>
+            </div>` : ""}
+          <div class="rg-example-answer">✅ <b>Chốt đáp án:</b> ${esc(ex.answer)}</div>
+        </div>
+      </details>
+    ` : "";
+
+    return `
+      <div id="${partId ? `rg_section_${esc(partId)}` : ""}" class="rg-part-card">
+        <div class="rg-part-head">
+          <div>
+            <h3 class="rg-part-title">${esc(s.part)}</h3>
+            <div class="rg-meta-row">
+              <span class="rg-meta-chip purple">${esc(s.points)}</span>
+              ${s.time ? `<span class="rg-meta-chip blue">⏱️ ${esc(s.time)}</span>` : ""}
+              ${s.priority ? `<span class="rg-meta-chip amber">⭐ ${esc(s.priority)}</span>` : ""}
+            </div>
+          </div>
+          ${partId ? `<button type="button" class="action-btn outline rg-no-print" onclick="selectReadingPart('${esc(partId)}')">👉 Luyện phần này</button>` : ""}
+        </div>
+        <p class="rg-part-format"><b>Định dạng:</b> ${esc(s.format)}</p>
+        <div class="rg-tip-banner">💡 ${esc(s.tip)}</div>
+        ${stepsList}
+        ${trapsList}
+        ${exampleHtml}
       </div>
-      ${cards}
+    `;
+  }).join("");
+
+  const synonymsRowsHtml = synonymTable.map(row => `
+    <tr>
+      <td><b>${esc(row.part)}</b></td>
+      <td><code>${esc(row.inText)}</code></td>
+      <td><b style="color:#047857;">${esc(row.inOption)}</b></td>
+      <td>${esc(row.meaning)}</td>
+    </tr>
+  `).join("");
+
+  const part5RowsHtml = part5Patterns.map(p => `
+    <tr>
+      <td><b style="color:var(--primary-dark);">${esc(p.category)}</b></td>
+      <td>${esc(p.rule)}</td>
+      <td style="color:#0f766e;">${esc(p.examples)}</td>
+    </tr>
+  `).join("");
+
+  return `
+    <div class="card rg-hero-card">
+      <div class="rg-hero-top">
+        <div>
+          <h2 class="card-title">${esc(READING_OVERVIEW.title)}</h2>
+          ${READING_OVERVIEW.subtitle ? `<p class="rg-subtitle">${esc(READING_OVERVIEW.subtitle)}</p>` : ""}
+          <div class="rg-meta-row">
+            <span class="rg-meta-chip blue">📝 35 câu hỏi</span>
+            <span class="rg-meta-chip green">🎯 30 điểm</span>
+            <span class="rg-meta-chip amber">⏱️ 45 phút</span>
+            <span class="rg-meta-chip purple">📚 Bám sát 100% đề cương</span>
+          </div>
+        </div>
+        <button type="button" class="action-btn outline rg-no-print" onclick="window.print()">🖨️ In / Lưu PDF</button>
+      </div>
+      <div class="quick-jump-bar rg-no-print" style="margin-top:14px; margin-bottom:0;">
+        <button type="button" class="q-jump-pill" onclick="scrollToReadingGuideSection('rg_timeplan')">⏱️ Thứ tự làm 45p</button>
+        <button type="button" class="q-jump-pill" onclick="scrollToReadingGuideSection('rg_section_p1')">Phần 1 · Biển báo</button>
+        <button type="button" class="q-jump-pill" onclick="scrollToReadingGuideSection('rg_section_p2')">Phần 2 · Ghép người</button>
+        <button type="button" class="q-jump-pill" onclick="scrollToReadingGuideSection('rg_section_p3')">Phần 3 · Đúng/Sai</button>
+        <button type="button" class="q-jump-pill" onclick="scrollToReadingGuideSection('rg_section_p4')">Phần 4 · Đọc hiểu</button>
+        <button type="button" class="q-jump-pill" onclick="scrollToReadingGuideSection('rg_section_p5')">Phần 5 · Điền từ (10đ)</button>
+        <button type="button" class="q-jump-pill" onclick="scrollToReadingGuideSection('rg_synonyms')">🔁 Bảng từ đồng nghĩa</button>
+        <button type="button" class="q-jump-pill" onclick="scrollToReadingGuideSection('rg_part5_cheatsheet')">🏆 9 Quy luật Phần 5</button>
+      </div>
+    </div>
+
+    <div id="rg_timeplan" class="card">
+      <div class="card-header">
+        <h2 class="card-title">⏱️ Lộ trình 45 phút: Làm phần nào trước để lấy điểm cao nhất?</h2>
+      </div>
+      <p style="color:#475569; margin-bottom:12px;">Đừng làm máy móc từ Phần 1 → Phần 5. Hãy làm theo thứ tự từ <b>dễ &amp; nhiều điểm nhất</b> trước để chắc chắn gom đủ 15–20 điểm ngay trong 20 phút đầu!</p>
+      <div class="rg-priority-grid">${timePlanHtml}</div>
+      <h3 style="margin:18px 0 10px; font-size:1.02rem; color:#0f172a;">🧭 4 Nguyên tắc sống còn cho người mất gốc</h3>
+      <div class="rg-rules-grid">${rulesHtml}</div>
+    </div>
+
+    <div id="rg_parts" class="card">
+      <div class="card-header">
+        <h2 class="card-title">🪜 Hướng dẫn cầm tay chỉ việc từng phần (Phần 1 → Phần 5)</h2>
+      </div>
+      ${partCardsHtml}
+    </div>
+
+    <div id="rg_synonyms" class="card">
+      <div class="card-header">
+        <h2 class="card-title">🔁 Bảng 12 Cặp Từ Đồng Nghĩa (Paraphrase) Hay Gặp Nhất Trong Đề Cương</h2>
+      </div>
+      <p style="color:#475569; margin-bottom:8px;">Đề thi B1 ít khi lặp lại nguyên xi chữ trong bài đọc — đáp án đúng thường đổi sang cụm từ tương đương dưới đây:</p>
+      <div style="overflow-x:auto;">
+        <table class="quick-table">
+          <thead>
+            <tr>
+              <th>Phần</th>
+              <th>Trong biển báo / bài đọc</th>
+              <th>Trong đáp án đúng</th>
+              <th>Nghĩa tiếng Việt</th>
+            </tr>
+          </thead>
+          <tbody>${synonymsRowsHtml}</tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="rg_part5_cheatsheet" class="card">
+      <div class="card-header">
+        <h2 class="card-title">🏆 9 Quy Luật Ngữ Pháp &amp; Cụm Từ Ăn Trọn 10 Điểm Phần 5</h2>
+        <button type="button" class="action-btn rg-no-print" onclick="selectReadingPart('p5')">🚀 Vào luyện Phần 5 ngay (10 điểm)</button>
+      </div>
+      <p style="color:#475569; margin-bottom:8px;">Phần 5 chiếm tới <b>1/3 tổng điểm bài Đọc</b> nhưng lại có quy luật cực rõ ràng. Học chắc 9 quy luật dưới đây từ 10 đề cương là khoanh cực nhanh:</p>
+      <div style="overflow-x:auto;">
+        <table class="quick-table">
+          <thead>
+            <tr>
+              <th>Nhóm quy luật</th>
+              <th>Dấu hiệu nhận biết nhanh</th>
+              <th>Ví dụ thực tế trong 10 bài Phần 5</th>
+            </tr>
+          </thead>
+          <tbody>${part5RowsHtml}</tbody>
+        </table>
+      </div>
     </div>
   `;
 }

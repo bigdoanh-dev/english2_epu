@@ -1,37 +1,301 @@
 // DỮ LIỆU ÔN TẬP KỸ NĂNG ĐỌC B1 - PHẦN 1, PHẦN 2, PHẦN 3 (ĐẦY ĐỦ 100% ĐỀ CƯƠNG + DỊCH TIẾNG VIỆT)
 
 const READING_OVERVIEW = {
-  title: "CẤU TRÚC & MẸO KỸ NĂNG ĐỌC B1 (30 ĐIỂM - 35 CÂU)",
+  title: "CẨM NANG & CHIẾN THUẬT LÀM BÀI ĐỌC B1 (30 ĐIỂM · 35 CÂU · 45 PHÚT)",
+  subtitle: "Không cần dịch hết từng chữ vẫn lấy 24–30/30 điểm nếu đi đúng thứ tự làm bài, biết bắt từ khóa đồng nghĩa và né các bẫy quen thuộc trong đề cương.",
+  timePlan: [
+    {
+      order: 1,
+      partId: "p5",
+      label: "Phần 5 · Điền từ (Câu 26–35)",
+      points: "10 câu · 10 điểm",
+      time: "~10 phút",
+      reason: "Chiếm 1/3 tổng điểm bài Đọc! Chỉ cần nhìn 2–3 chữ sát trước/sau chỗ trống là chốt đáp án, ăn điểm nhanh nhất."
+    },
+    {
+      order: 2,
+      partId: "p1",
+      label: "Phần 1 · Biển báo / Tin nhắn (Câu 1–5)",
+      points: "5 câu · 5 điểm",
+      time: "~5 phút",
+      reason: "Mỗi câu chỉ 2–3 dòng cực ngắn, dễ đọc hiểu toàn ý và dùng quy tắc từ đồng nghĩa để chọn ngay."
+    },
+    {
+      order: 3,
+      partId: "p2",
+      label: "Phần 2 · Ghép người A–E (Câu 6–10)",
+      points: "5 câu · 5 điểm",
+      time: "~8 phút",
+      reason: "Chỉ cần gạch 2–3 nhu cầu của mỗi người rồi rà đúng đoạn văn chứa đủ cả 2–3 ý đồng nghĩa."
+    },
+    {
+      order: 4,
+      partId: "p3",
+      label: "Phần 3 · Đúng / Sai T–F (Câu 11–20)",
+      points: "10 câu · 5 điểm",
+      time: "~10 phút",
+      reason: "Thứ tự câu hỏi chạy xuôi từ trên xuống dưới theo bài đọc, rất dễ khoanh vùng từng đoạn nhỏ để đối chiếu."
+    },
+    {
+      order: 5,
+      partId: "p4",
+      label: "Phần 4 · Đọc hiểu A–D (Câu 21–25)",
+      points: "5 câu · 5 điểm",
+      time: "~10 phút + 2 phút soát bài",
+      reason: "Bài văn dài nhất nên để làm cuối cùng để giữ bình tĩnh, không bị tâm lý thiếu giờ ảnh hưởng các phần dễ ăn điểm."
+    }
+  ],
+  goldenRules: [
+    {
+      title: "1. Không dịch cả bài — Chỉ bắt từ khóa lõi",
+      desc: "Người mất gốc rất dễ nản khi cố dịch từ đầu tới cuối. Hãy chỉ gạch tên riêng, con số, địa điểm, động từ chính và các từ phủ định (not, never, only, didn't)."
+    },
+    {
+      title: "2. Đọc câu hỏi trước, soi bài đọc sau",
+      desc: "Với Phần 2, 3, 4: luôn đọc câu hỏi và gạch từ khóa trước để biết mình cần tìm thông tin gì trong bài, trừ Phần 1 quá ngắn có thể đọc biển báo trước."
+    },
+    {
+      title: "3. Luôn dùng phép loại trừ trước khi chọn",
+      desc: "Nếu chưa chắc đáp án nào đúng 100%, hãy gạch bỏ 1–2 đáp án sai rõ rệt (ngược nghĩa, thêm chi tiết không có, hoặc dùng từ tuyệt đối sai sự thật)."
+    },
+    {
+      title: "4. Tuyệt đối không để trống đáp án",
+      desc: "Câu nào tốn quá 60 giây hãy chọn tạm một phương án, ghi chú số câu và quay lại ở 2 phút cuối giờ. Bỏ trống là mất chắc điểm."
+    }
+  ],
   structure: [
     {
-      part: "Phần 1 (Câu 1 - 5)",
+      id: "p1",
+      part: "Phần 1 (Câu 1 - 5) · Biển báo / Tin nhắn",
       points: "5 điểm (5 câu)",
+      time: "~5 phút",
+      priority: "Làm thứ #2 · Dễ ăn điểm",
       format: "Đọc 5 biển báo, tin nhắn, email, thông báo ngắn (hình ảnh) và chọn A, B hoặc C.",
-      tip: "MẸO VÀNG MẤT GỐC: Đáp án nào lặp lại Y HỆT các từ trong biển báo thường là đáp án SAI (bẫy)! Đáp án ĐÚNG luôn dùng TỪ ĐỒNG NGHĨA (Ví dụ: 'return books' = 'take back books'; 'see someone at the desk' = 'ask staff'; 'book in advance' = 'reserve')."
+      tip: "MẸO VÀNG MẤT GỐC: Đáp án nào lặp lại Y HỆT các từ trong biển báo thường là đáp án SAI (bẫy)! Đáp án ĐÚNG luôn dùng TỪ ĐỒNG NGHĨA (Ví dụ: 'return books' = 'take back books'; 'see someone at the desk' = 'ask staff'; 'book in advance' = 'reserve').",
+      steps: [
+        "Bước 1: Đọc tiêu đề / người gửi – người nhận (nếu là tin nhắn/email) để biết ai đang nhắn cho ai, nhằm mục đích gì.",
+        "Bước 2: Đọc hết 2–3 dòng nội dung chính, gạch chân hành động chính (cấm làm gì, phải làm gì, thay đổi giờ/người đón...).",
+        "Bước 3: Đọc lần lượt A, B, C — cảnh giác với câu copy y nguyên vài từ trong biển báo nhưng bẻ lái nghĩa.",
+        "Bước 4: Chọn câu diễn đạt lại ĐÚNG ý chính bằng từ đồng nghĩa (paraphrase)."
+      ],
+      traps: [
+        "Bẫy lặp từ (Word-matching): Đáp án B/C hay nhặt y nguyên chữ 'basketball match', 'phone' hoặc 'library books' từ đề nhưng ghép sai hành động.",
+        "Bẫy thiếu điều kiện hoặc suy diễn quá đà: Ví dụ biển ghi 'cấm trẻ dưới 12 tuổi đi một mình' ≠ 'trẻ em không bao giờ được vào'."
+      ],
+      example: {
+        source: "Đề 01 – Câu 1 (Tin nhắn mẹ gửi Anton)",
+        prompt: "\"Anton, When you see your sister at the basketball match later, can you make sure she remembers that Dad's coming to fetch her instead of me? I've tried ringing, but her phone's off. Thanks, Mum\"",
+        promptVi: "Anton ơi, lát nữa khi con gặp chị gái ở trận bóng rổ, con nhớ nhắc chị là Bố sẽ đến đón chị thay vì mẹ nhé? Mẹ gọi mãi mà điện thoại chị tắt máy. Cảm ơn con, Mẹ.",
+        walkthrough: [
+          "Ý chính tin nhắn: Nhờ Anton 'make sure she remembers' (đảm bảo chị nhớ) việc 'Dad's coming to fetch her instead of me' (bố đến đón thay mẹ).",
+          "Đổi sang từ đồng nghĩa: 'make sure she remembers' = 'check his sister knows'; 'Dad's coming to fetch her' = 'arrangements for getting home' (sắp xếp việc về nhà)."
+        ],
+        wrongElimination: [
+          "Loại B ('remind his sister to switch her phone back on'): Mẹ chỉ kể lý do không gọi được là máy tắt, không hề dặn bảo chị bật lại máy.",
+          "Loại C ('ask his sister if she is taking part in a sports event'): Anton gặp chị ở trận bóng rổ chứ không phải hỏi chị có tham gia hay không."
+        ],
+        answer: "Chọn A — Anton has to check his sister knows about the arrangements for getting home."
+      }
     },
     {
-      part: "Phần 2 (Câu 6 - 10)",
+      id: "p2",
+      part: "Phần 2 (Câu 6 - 10) · Ghép 5 người với 5 đoạn văn",
       points: "5 điểm (5 câu)",
+      time: "~8 phút",
+      priority: "Làm thứ #3 · Khớp đủ ý",
       format: "Ghép 5 người (1-5) với 5 đoạn văn ngắn (A-E) sao cho phù hợp nhu cầu từng người.",
-      tip: "MẸO VÀNG MẤT GỐC: Mỗi người luôn có 2-3 yêu cầu (gạch chân từ sau 'want', 'like', 'enjoy', 'prefer'). Đoạn nào chỉ khớp 1 yêu cầu là BẪY, phải khớp đủ từ 2 đặc điểm đồng nghĩa trở lên mới chọn!"
+      tip: "MẸO VÀNG MẤT GỐC: Mỗi người luôn có 2-3 yêu cầu (gạch chân từ sau 'want', 'like', 'enjoy', 'prefer'). Đoạn nào chỉ khớp 1 yêu cầu là BẪY, phải khớp đủ từ 2 đặc điểm đồng nghĩa trở lên mới chọn!",
+      steps: [
+        "Bước 1: Đọc mô tả của 1 người trước (chưa đọc 5 đoạn vội), tách thành 2–3 gạch đầu dòng nhu cầu sau các từ 'want / would like / prefer / enjoy / need'.",
+        "Bước 2: Soi nhanh 5 đoạn A–E tìm đoạn xuất hiện cả 2–3 ý đồng nghĩa tương ứng.",
+        "Bước 3: Kiểm tra chéo xem đoạn đó có chi tiết nào CHỐNG LẠI nhu cầu của người đó không (ví dụ: người cần chỗ yên tĩnh nhưng đoạn văn ghi quán rất ồn).",
+        "Bước 4: Gạch tên đoạn đã chọn (mỗi đoạn A–E chỉ dùng đúng 1 lần) để các câu còn lại thu hẹp phạm vi tìm kiếm cực nhanh."
+      ],
+      traps: [
+        "Bẫy khớp 1 ý duy nhất: Đề cố tình đặt 2 đoạn cùng có từ khóa 'car park' hoặc 'swimming', nhưng chỉ 1 đoạn đáp ứng ĐỦ cả 3 yêu cầu của người hỏi.",
+        "Bẫy từ khóa giả: Người hỏi muốn 'cheap' (rẻ), đoạn khác nhắc tới 'price' nhưng thực chất là đắt đỏ / chỉ giảm cho sinh viên."
+      ],
+      example: {
+        source: "Đề 01 – Người 1 (Chọn Bãi Biển · Beaches)",
+        prompt: "\"1. Neil and his family want a beach that's close to a car park and offers several other activities apart from spending time in the sea. They'd also like a picnic area near the beach.\"",
+        promptVi: "Gia đình Neil muốn bãi biển (1) gần bãi đỗ xe, (2) có thêm các hoạt động khác ngoài tắm biển, và (3) có khu vực ăn picnic gần biển.",
+        walkthrough: [
+          "Tách 3 yêu cầu: [1] close to a car park  |  [2] other activities  |  [3] picnic area.",
+          "Đối chiếu với Đoạn D: 'Leave your car by the gardens, on the beach immediately' (= gần bãi đỗ xe); 'funfair nearby' (= hoạt động vui chơi khác ngoài tắm biển); 'tables and chairs where you can eat your own food' (= khu ăn picnic)."
+        ],
+        wrongElimination: [
+          "Loại các đoạn chỉ có bãi biển hoặc chỉ có café bán đồ ăn sẵn mà không cho mang đồ picnic hay không sát chỗ đỗ xe."
+        ],
+        answer: "Chọn Đoạn D — Khớp đủ cả 3 nhu cầu bằng cụm từ đồng nghĩa."
+      }
     },
     {
-      part: "Phần 3 (Câu 11 - 20)",
+      id: "p3",
+      part: "Phần 3 (Câu 11 - 20) · Đọc hiểu Đúng (T) / Sai (F)",
       points: "5 điểm (10 câu)",
+      time: "~10 phút",
+      priority: "Làm thứ #4 · Làm xuôi từ trên xuống",
       format: "Đọc 1 bài văn và chọn Đúng (T - True) hoặc Sai (F - False) cho 10 câu nhận định.",
-      tip: "MẸO VÀNG MẤT GỐC: Thứ tự 10 câu hỏi đi từ trên xuống dưới theo đúng thứ tự đoạn văn. Cẩn thận các từ tuyệt đối như 'only' (chỉ), 'all' (tất cả), 'always' (luôn luôn), 'never' (không bao giờ) -> 80% câu có từ tuyệt đối mà bài đọc chỉ ghi 'some/often' thì đáp án là F (False)!"
+      tip: "MẸO VÀNG MẤT GỐC: Thứ tự 10 câu hỏi đi từ trên xuống dưới theo đúng thứ tự đoạn văn. Cẩn thận các từ tuyệt đối như 'only' (chỉ), 'all' (tất cả), 'always' (luôn luôn), 'never' (không bao giờ) -> 80% câu có từ tuyệt đối mà bài đọc chỉ ghi 'some/often' thì đáp án là F (False)!",
+      steps: [
+        "Bước 1: Đọc câu hỏi số 1, khoanh tròn 2–3 từ khóa (tên riêng, số liệu, tính từ, động từ chính) — câu 1 gần như chắc chắn nằm ở đoạn đầu bài đọc.",
+        "Bước 2: Soi câu văn chứa từ khóa trong bài đọc, kiểm tra kỹ 3 yếu tố: Chủ thể (Ai?), Phủ định (có NOT/NO/NEVER không?), Mức độ (all/only hay some/often?).",
+        "Bước 3: Làm tuần tự 1 → 10 vì đáp án câu sau nằm bên dưới câu trước trong văn bản.",
+        "Bước 4: Nếu gặp câu khẳng định y hệt ý bài đọc bằng từ đồng nghĩa → chọn T (True); nếu sai lệch dù chỉ 1 chi tiết (nguyên nhân, thời gian, chủ thể) → chọn F (False)."
+      ],
+      traps: [
+        "Bẫy từ tuyệt đối (only, always, never, all, every): Câu hỏi nâng mức độ lên thành 'tất cả/chỉ có', trong khi bài chỉ nói 'một số/thường' → F.",
+        "Bẫy tráo chủ thể hoặc nguyên nhân: Bài viết vẫn nhắc đủ cả hai từ khóa nhưng đảo vai (ví dụ: cơ thể lớn nhanh gây tai nạn chứ không phải não lớn nhanh)."
+      ],
+      example: {
+        source: "Đề 01 – Câu 1 & Câu 2 (Amazing facts about teenager's brain)",
+        prompt: "Câu 1: \"Teenagers sleep a lot because they are lazy.\" | Câu 2: \"Teenagers have lots of accidents because their brains are growing.\"",
+        promptVi: "Câu 1: Thanh thiếu niên ngủ nhiều vì lười biếng. | Câu 2: Thanh thiếu niên hay gặp tai nạn vì não đang lớn.",
+        walkthrough: [
+          "Câu 1: Tìm chữ 'sleep / lazy' ở đoạn 1 → Bài ghi rõ 'they are NOT staying in bed because they are lazy' (không phải vì lười, mà do hormone melatonin) → Ngược nghĩa hoàn toàn → F.",
+          "Câu 2: Tìm chữ 'accidents / growing' ngay đoạn tiếp theo → Bài ghi 'when the body grows quickly, the brain doesn't know how to control it' → Chính CƠ THỂ (body) lớn nhanh chứ không phải não (brain) đang lớn → Tráo chủ thể → F."
+        ],
+        wrongElimination: [
+          "Mất gốc rất dễ thấy cả chữ 'sleep' và 'lazy' hoặc 'accidents' và 'growing' xuất hiện trong bài rồi chọn nhầm T — phải đọc kỹ từ phủ định NOT và danh từ đứng trước động từ!"
+        ],
+        answer: "Câu 1: F (False) · Câu 2: F (False)."
+      }
     },
     {
-      part: "Phần 4 (Câu 21 - 25)",
+      id: "p4",
+      part: "Phần 4 (Câu 21 - 25) · Đọc hiểu Trắc nghiệm A–D",
       points: "5 điểm (5 câu)",
+      time: "~10 phút",
+      priority: "Làm cuối #5 · Giữ bình tĩnh",
       format: "Đọc 1 bài văn dài (250-300 từ) và chọn đáp án A, B, C hoặc D cho 5 câu hỏi.",
-      tip: "MẸO VÀNG MẤT GỐC: Đọc kỹ xem đề hỏi câu ĐÚNG (TRUE) hay câu SAI (FALSE / NOT TRUE / EXCEPT). Nhiều câu trong đề cương tô đỏ sẵn đáp án, hãy học thuộc từ khóa cốt lõi của 10 bài đọc này!"
+      tip: "MẸO VÀNG MẤT GỐC: Đọc kỹ xem đề hỏi câu ĐÚNG (TRUE) hay câu SAI (FALSE / NOT TRUE / EXCEPT). Nhiều câu trong đề cương tô đỏ sẵn đáp án, hãy học thuộc từ khóa cốt lõi của 10 bài đọc này!",
+      steps: [
+        "Bước 1: Đọc câu hỏi trước và GẠCH CHÂN từ khóa định hướng: câu hỏi tìm cái ĐÚNG (TRUE) hay tìm cái SAI (FALSE / NOT / DIDN'T / EXCEPT)?",
+        "Bước 2: Với câu hỏi chi tiết ('What...', 'How...', 'Why...'), tìm từ khóa câu hỏi trong bài đọc rồi đọc kỹ câu trước – câu sau vị trí đó.",
+        "Bước 3: Với câu 'Which statement is TRUE/FALSE?', kiểm tra lần lượt 4 lựa chọn A–D đối chiếu với bài; thấy câu nào sai chắc chắn trong đề hỏi FALSE thì chọn ngay để tiết kiệm thời gian.",
+        "Bước 4: Với câu hỏi sắp xếp thứ tự hoặc so sánh 2 nhân vật (Test 02, Test 03, Test 04), gạch mốc thời gian hoặc tên người tương ứng trong bài để không bị nhầm giữa hai người."
+      ],
+      traps: [
+        "Bẫy đọc nhầm đề TRUE / FALSE: Hầu hết học viên chọn nhầm đáp án đúng thực tế trong bài cho câu hỏi 'Which statement is FALSE / DIDN'T...'.",
+        "Bẫy trộn thông tin 2 nhân vật hoặc 2 mốc thời gian (ví dụ thập niên 1970 vs Ngày nay, hoặc Galina vs Bruno)."
+      ],
+      example: {
+        source: "Test 01 – Câu 1 (Health: 1970s and TODAY)",
+        prompt: "\"1. Which of the following statements is FALSE?\"",
+        promptVi: "Câu nào sau đây là SAI?",
+        walkthrough: [
+          "Bước 1: Khoanh đậm chữ FALSE (tức là đi tìm câu nói NGƯỢC lại với bài đọc).",
+          "Bước 2: Soi 4 đáp án nói về thập niên 1970: A (không lo đồ ăn), B (chưa sống thọ bằng nay), C (dành nhiều thời gian ở phòng gym hơn), D (không ngồi trước máy tính).",
+          "Bước 3: Tìm chữ 'gym / fitness' ở đoạn 1970s → Bài ghi 'there weren't many fitness centres' (lúc đó không có nhiều phòng tập thể hình)."
+        ],
+        wrongElimination: [
+          "Loại A, B, D vì đều khớp đúng thực tế bài viết về thập niên 1970; câu C nói 'spent more time at the gym' là hoàn toàn trái ngược bài đọc → Đây chính là câu FALSE cần chọn!"
+        ],
+        answer: "Chọn C — In the 1970s, people spent more time at the gym."
+      }
     },
     {
-      part: "Phần 5 (Câu 26 - 35)",
+      id: "p5",
+      part: "Phần 5 (Câu 26 - 35) · Điền từ vào đoạn văn",
       points: "10 điểm (10 câu - Quan trọng nhất!)",
+      time: "~10 phút",
+      priority: "Làm ĐẦU TIÊN #1 · Trọng số cao nhất",
       format: "Đọc đoạn văn có 10 chỗ trống, chọn từ A, B, C hoặc D để điền vào mỗi chỗ trống.",
-      tip: "MẸO VÀNG MẤT GỐC: Phần này chiếm tới 10 điểm (1/3 tổng điểm bài Đọc)! Chỉ có đúng 10 bài trong đề cương (Cậu bé họa sĩ 11 tuổi, Michelle Obama, Thư gửi Lee, Tập bơi, Studio Ghibli, Thư nhà hàng gửi Phil, Cá vây tay cổ đại, Cá voi cứu người, Star Trek, Thằn lằn Việt Nam). Học thuộc các cụm từ điền của 10 bài này là lấy trọn 10/10 điểm trong 2 phút!"
+      tip: "MẸO VÀNG MẤT GỐC: Phần này chiếm tới 10 điểm (1/3 tổng điểm bài Đọc)! Chỉ có đúng 10 bài trong đề cương (Cậu bé họa sĩ 11 tuổi, Michelle Obama, Thư gửi Lee, Tập bơi, Studio Ghibli, Thư nhà hàng gửi Phil, Cá vây tay cổ đại, Cá voi cứu người, Star Trek, Thằn lằn Việt Nam). Học thuộc các cụm từ điền của 10 bài này là lấy trọn 10/10 điểm trong 2 phút!",
+      steps: [
+        "Bước 1: Nhìn ngay 2–3 từ SÁT TRƯỚC và SÁT SAU chỗ trống (chưa cần dịch cả đoạn văn dài).",
+        "Bước 2: Xác định chỗ trống cần loại từ nào dựa vào dấu hiệu ngữ pháp: sau a/an/the cần Danh từ hoặc Tính từ + Danh từ; sau can't/used to cần Động từ nguyên mẫu; trước năm (1964, 1938) cần 'in'.",
+        "Bước 3: Nếu 4 đáp án là 4 từ khác nghĩa (giới từ, liên từ, cụm cố định), đọc cả câu chứa chỗ trống để xem quan hệ (nguyên nhân-kết quả dùng 'so', tương phản dùng 'but/however') hoặc cụm quen thuộc (get a place at university, go on sale, make sure...).",
+        "Bước 4: Bật mí cực hay: Soi lại câu ngay trước hoặc ngay sau trong chính bài văn — rất nhiều từ đáp án đã được viết lặp lại sẵn ở câu kế bên!"
+      ],
+      traps: [
+        "Bẫy đoán mò bằng cách dịch từng chữ rời rạc mà quên kiểm tra ngữ pháp (ví dụ thấy '11' tưởng bắt đầu bằng số phụ âm nhưng đọc là 'eleven' /ɪ/ nên phải đi với 'an', không dùng 'a').",
+        "Bẫy cụm động từ / giới từ đi kèm cố định: 'interested' phải đi với 'in', 'fascinated' đi với 'by', nếu sau chỗ trống là V-ing không có giới từ thì phải chọn 'fancy'."
+      ],
+      example: {
+        source: "3 câu kinh điển trong Test 01 & Test 06",
+        prompt: "Test 01 (Câu 1): \"...is ___ 11-year-old artist\" | Test 01 (Câu 3): \"He has been painting ___ he started...\" | Test 06 (Câu 4): \"There were not enough waiters, ___ we had to wait a long time.\"",
+        promptVi: "Áp dụng ngay mẹo nhìn 2 chữ cạnh chỗ trống mà không cần dịch toàn bài.",
+        walkthrough: [
+          "Test 01 – Câu 1: Chữ '11' đọc là /ɪˈlevən/ (nguyên âm) → Dùng mạo từ 'an' → Chọn B (an 11-year-old).",
+          "Test 01 – Câu 3: Trước chỗ trống là Hiện tại hoàn thành ('has been'), sau là Quá khứ đơn ('started') → Dấu hiệu kinh điển của 'since' → Chọn C (since).",
+          "Test 06 – Câu 4: Vế 1 là nguyên nhân ('không đủ nhân viên'), vế 2 là kết quả ('phải đợi lâu') → Nối bằng 'so' → Chọn B (so)."
+        ],
+        wrongElimination: [
+          "Không cần hiểu toàn bộ bài họa sĩ hay nhà hàng vẫn chốt đúng ngay dựa vào dấu hiệu ngữ pháp sát chỗ trống."
+        ],
+        answer: "Test 01 Q1: B (an) · Test 01 Q3: C (since) · Test 06 Q4: B (so)."
+      }
+    }
+  ],
+  synonymTable: [
+    { inText: "make sure she remembers", inOption: "check his sister knows", meaning: "đảm bảo / kiểm tra xem đã biết chưa", part: "Phần 1" },
+    { inText: "Dad's coming to fetch her", inOption: "arrangements for getting home", meaning: "sắp xếp việc đón về nhà", part: "Phần 1" },
+    { inText: "From the famous novel", inOption: "Based on a popular fiction book", meaning: "dựa trên cuốn tiểu thuyết nổi tiếng", part: "Phần 1" },
+    { inText: "see someone at the desk", inOption: "ask staff at the desk", meaning: "gặp / hỏi nhân viên tại quầy", part: "Phần 1" },
+    { inText: "return books", inOption: "take back books", meaning: "trả lại sách", part: "Phần 1" },
+    { inText: "close to a car park", inOption: "leave your car by the gardens, on the beach immediately", meaning: "gần ngay bãi đỗ xe", part: "Phần 2" },
+    { inText: "picnic area", inOption: "tables and chairs where you can eat your own food", meaning: "khu bàn ghế tự mang đồ ăn picnic", part: "Phần 2" },
+    { inText: "at his own speed", inOption: "not shown around in groups / spend as much time as you want", meaning: "tự tham quan theo tốc độ riêng", part: "Phần 2" },
+    { inText: "warm water", inOption: "sea temperature slightly higher", meaning: "nước biển ấm hơn", part: "Phần 2" },
+    { inText: "no secret", inOption: "obvious", meaning: "không có gì bí mật / hiển nhiên", part: "Phần 3" },
+    { inText: "weren't many fitness centres", inOption: "didn't spend more time at the gym", meaning: "không có nhiều phòng gym / không đi gym nhiều", part: "Phần 4" },
+    { inText: "some / often / sometimes", inOption: "only / all / always / never (trong câu hỏi)", meaning: "Cảnh báo bẫy từ tuyệt đối -> thường chọn FALSE (F)", part: "Phần 3 & 4" }
+  ],
+  part5Patterns: [
+    {
+      id: 1,
+      category: "1. Mạo từ (a / an / the)",
+      rule: "Dùng 'an' trước âm nguyên âm (u, e, o, a, i); dùng 'the' trước thập niên có 's' và so sánh nhất.",
+      examples: "an 11-year-old (Test 1), an exciting job (Test 3), an unexpected phone call (Test 7), the 1960s (Test 9), the most famous (Test 2)"
+    },
+    {
+      id: 2,
+      category: "2. Giới từ thời gian & nơi chốn (in / at / for / to)",
+      rule: "'in' + năm/thế kỷ; 'at' + độ tuổi/nhà hàng nhỏ; 'for' + mục đích/dịp; 'sent ... to' + người nhận.",
+      examples: "in 1964 (Test 2), in 1938 (Test 7), is set in the 23rd century (Test 9), at the age of 5 (Test 1), at a small village restaurant (Test 10), for my Mum's birthday (Test 6), sent some pictures to (Test 10)"
+    },
+    {
+      id: 3,
+      category: "3. Đại từ quan hệ (who / which / where)",
+      rule: "Chỉ người dùng 'who'; chỉ vật/con vật dùng 'which'; thay cho địa điểm có đủ S+V phía sau dùng 'where'.",
+      examples: "who worked in a museum (Test 7), fish which (Test 7), Scotland, where the young artist... (Test 1), a Chicago company, where she met... (Test 2)"
+    },
+    {
+      id: 4,
+      category: "4. Thì & Cấu trúc Quá khứ",
+      rule: "Trước là HTHT (has been), sau là QKĐ → điền 'since'; thói quen cũ → 'used to / didn't use to'; tồn tại số nhiều quá khứ → 'There were'.",
+      examples: "has been ... since he started (Test 1), didn't use to (Test 2), used to think (Test 7), There were problems (Test 6), The water was (Test 8)"
+    },
+    {
+      id: 5,
+      category: "5. Bắt loại từ quanh chỗ trống",
+      rule: "'a/an + [Tính từ] + Danh từ'; 'the + [Danh từ]'; 'something + [Tính từ]'; 'can't / will be able to + V nguyên mẫu'.",
+      examples: "different planets (Test 9), a confident diver (Test 8), a normal childhood (Test 1), make the discovery (Test 10), something special (Test 1), something more useful (Test 3)"
+    },
+    {
+      id: 6,
+      category: "6. Liên từ nối 2 vế câu",
+      rule: "Nguyên nhân → Kết quả dùng 'so'; hai ý trái ngược dùng 'However / but'; nhượng bộ dùng 'even if'.",
+      examples: "not enough waiters, so we had to wait (Test 6), However (Test 2), even if (Test 3)"
+    },
+    {
+      id: 7,
+      category: "7. Lượng từ đi với Danh từ",
+      rule: "'a few' + danh từ đếm được số nhiều; 'large amounts of' + danh từ không đếm được; 'Most' + danh từ chung.",
+      examples: "a few minutes (Test 8), large amounts of money (Test 1), Most modern animation (Test 5)"
+    },
+    {
+      id: 8,
+      category: "8. Cụm cố định (Collocations) hay lặp lại",
+      rule: "Học thuộc lòng các cụm đi liền nhau từ 10 bài đề cương — gặp đúng cặp từ là khoanh trong 3 giây.",
+      examples: "get a place at university (lặp ở cả Test 2 & Test 3!), go on sale (Test 1), make sure (Test 1), got married (Test 2), famous for + V-ing (Test 5), fancy + V-ing (Test 3), too cold to eat (Test 6), To begin with (Test 4)"
+    },
+    {
+      id: 9,
+      category: "9. Tuyệt chiêu soi từ lặp trong chính bài đọc",
+      rule: "Nhiều đáp án xuất hiện y nguyên ở câu ngay trước hoặc câu ngay sau chỗ trống — hãy liếc nhanh 2 câu lân cận!",
+      examples: "'getting into the water' lặp ngay câu dưới 'get into the water' (Test 4); 'competition' lặp ngay chữ 'the competition' (Test 8); 'the 1960s' lặp ở 'Since the 1960s' (Test 9)"
     }
   ]
 };
