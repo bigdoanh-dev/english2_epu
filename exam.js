@@ -72,11 +72,15 @@
 
     // Split-pane layout & Anti-cheat proctoring
     splitLayout: true,
+    activePart: { listening: "p1", reading: "p1", writing: "p1", speaking: "p1" },
     violationCount: 0,
     violationLog: [],
     proctorWarningOpen: false,
     lastViolationReason: "",
     lastViolationTs: 0,
+    hiddenAt: 0,
+    awayCheckTimer: null,
+    blurConfirmTimer: null,
     isWindowAway: false,
     enteredFullscreen: false,
     ignoreGuardUntil: 0,
@@ -84,6 +88,39 @@
   };
 
   const EXAM_MOBILE_STIM = {};
+
+  function isTouchMobileDevice() {
+    try {
+      const nav = typeof navigator !== "undefined" ? navigator : null;
+      const ua = nav ? String(nav.userAgent || "") : "";
+      const maxTP = nav ? (nav.maxTouchPoints || 0) : 0;
+      if (/iPhone|iPad|iPod|Android|Mobile|Tablet/i.test(ua)) return true;
+      if (/Macintosh/i.test(ua) && maxTP > 1) return true;
+      if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+        if (window.matchMedia("(pointer: coarse)").matches) return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function clearProctorDebounceTimers() {
+    if (EXAM_STATE.awayCheckTimer) {
+      clearTimeout(EXAM_STATE.awayCheckTimer);
+      EXAM_STATE.awayCheckTimer = null;
+    }
+    if (EXAM_STATE.blurConfirmTimer) {
+      clearTimeout(EXAM_STATE.blurConfirmTimer);
+      EXAM_STATE.blurConfirmTimer = null;
+    }
+  }
+
+  function syncExamHeaderHeightVar() {
+    if (typeof document === "undefined" || typeof document.querySelector !== "function") return;
+    const bar = document.querySelector(".bar");
+    if (bar && document.documentElement && document.documentElement.style && bar.offsetHeight) {
+      document.documentElement.style.setProperty("--header-h", `${bar.offsetHeight}px`);
+    }
+  }
 
   // ==================== 1. ÂM THANH (DÙNG CHUNG AUDIO_FILES + TTS_COMMON) ====================
   let currentAudio = null;
@@ -710,6 +747,7 @@
     EXAM_STATE.examData = ed;
     EXAM_STATE.phase = "active";
     EXAM_STATE.activeSkill = ed.skills[0];
+    EXAM_STATE.activePart = { listening: "p1", reading: "p1", writing: "p1", speaking: "p1" };
     EXAM_STATE.answers = {};
     EXAM_STATE.flagged = {};
     EXAM_STATE.playCounts = {};
@@ -733,16 +771,21 @@
     EXAM_STATE.proctorWarningOpen = false;
     EXAM_STATE.lastViolationReason = "";
     EXAM_STATE.lastViolationTs = 0;
+    EXAM_STATE.hiddenAt = 0;
+    clearProctorDebounceTimers();
     EXAM_STATE.isWindowAway = false;
     EXAM_STATE.enteredFullscreen = false;
     EXAM_STATE.ignoreGuardUntil = Date.now() + 1500;
     EXAM_STATE.kickedMeta = null;
 
-    requestExamFullscreen();
+    if (!isTouchMobileDevice()) {
+      requestExamFullscreen();
+    }
     startTimerLoop();
     renderHeaderControls();
     renderProctorModal();
     renderExam();
+    syncExamHeaderHeightVar();
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -753,6 +796,7 @@
       EXAM_STATE.ignoreGuardUntil = Date.now() + 600;
       if (!ok) return;
     }
+    clearProctorDebounceTimers();
     stopExamSpeech();
     stopTimers();
     exitExamFullscreen();
@@ -770,12 +814,153 @@
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  // ==================== 9. TƯƠNG TÁC TRẢ LỜI TRONG KHI THI ====================
+  // ==================== 9. TƯƠNG TÁC TRẢ LỜI TRONG KHI THI (CẬP NHẬT TẠI CHỖ KHÔNG NHẢY TRANG) ====================
+  function getExamPartList(skill) {
+    const ed = EXAM_STATE.examData;
+    if (!ed) return [];
+    if (skill === "listening") {
+      const l = ed.listening;
+      let d1 = 0, d2 = 0, d3 = 0;
+      l.part1.forEach(q => { if (EXAM_STATE.answers[`l_p1_${q.qNum}`]) d1++; });
+      l.part2.forEach(q => { if (EXAM_STATE.answers[`l_p2_${q.qNum}`]) d2++; });
+      l.part3.blanks.forEach(b => { if ((EXAM_STATE.answers[`l_p3_${b.qNum}`] || "").trim()) d3++; });
+      return [
+        { id: "p1", label: "Phần 1 · Tranh", done: d1, total: l.part1.length },
+        { id: "p2", label: "Phần 2 · Hội thoại", done: d2, total: l.part2.length },
+        { id: "p3", label: "Phần 3 · Điền từ", done: d3, total: l.part3.blanks.length }
+      ];
+    }
+    if (skill === "reading") {
+      const r = ed.reading;
+      let d1 = 0, d2 = 0, d3 = 0, d4 = 0, d5 = 0;
+      r.p1.questions.forEach(q => { if (EXAM_STATE.answers[`r_p1_${q.qNum}`]) d1++; });
+      r.p2.questions.forEach(q => { if (EXAM_STATE.answers[`r_p2_${q.qNum}`]) d2++; });
+      r.p3.questions.forEach(q => { if (EXAM_STATE.answers[`r_p3_${q.qNum}`]) d3++; });
+      r.p4.questions.forEach(q => { if (EXAM_STATE.answers[`r_p4_${q.qNum}`]) d4++; });
+      r.p5.questions.forEach(q => { if (EXAM_STATE.answers[`r_p5_${q.qNum}`]) d5++; });
+      return [
+        { id: "p1", label: "Phần 1 · Biển báo", done: d1, total: r.p1.questions.length },
+        { id: "p2", label: "Phần 2 · Ghép người", done: d2, total: r.p2.questions.length },
+        { id: "p3", label: "Phần 3 · Đúng/Sai", done: d3, total: r.p3.questions.length },
+        { id: "p4", label: "Phần 4 · Đọc hiểu", done: d4, total: r.p4.questions.length },
+        { id: "p5", label: "Phần 5 · Điền từ", done: d5, total: r.p5.questions.length }
+      ];
+    }
+    if (skill === "writing") {
+      const w = ed.writing;
+      let d1 = 0;
+      w.p1.questions.forEach(q => { if ((EXAM_STATE.answers[`w_p1_${q.qNum}`] || "").trim()) d1++; });
+      const d2 = (EXAM_STATE.answers["w_p2"] || "").trim() ? 1 : 0;
+      const d3 = (EXAM_STATE.answers["w_p3"] || "").trim() ? 1 : 0;
+      return [
+        { id: "p1", label: "Phần 1 · Viết lại câu", done: d1, total: w.p1.questions.length },
+        { id: "p2", label: "Phần 2 · Email", done: d2, total: 1 },
+        { id: "p3", label: "Phần 3 · Đoạn văn", done: d3, total: 1 }
+      ];
+    }
+    if (skill === "speaking") {
+      const s = ed.speaking;
+      const sr = EXAM_STATE.speakingResponses;
+      let d1 = 0, d3 = 0;
+      s.part1.forEach((_, idx) => { if (sr.p1[idx] && (sr.p1[idx].transcript || "").trim()) d1++; });
+      const d2 = (sr.p2 && (sr.p2.transcript || "").trim()) ? 1 : 0;
+      s.part3.forEach((_, idx) => { if (sr.p3[idx] && (sr.p3[idx].transcript || "").trim()) d3++; });
+      return [
+        { id: "p1", label: "Phần 1 · Phỏng vấn", done: d1, total: s.part1.length },
+        { id: "p2", label: "Phần 2 · Nói chủ đề", done: d2, total: 1 },
+        { id: "p3", label: "Phần 3 · Thảo luận", done: d3, total: s.part3.length }
+      ];
+    }
+    return [];
+  }
+
+  function updatePartTabBadges() {
+    if (!EXAM_STATE.examData || typeof document === "undefined") return;
+    const sk = EXAM_STATE.activeSkill;
+    getExamPartList(sk).forEach(p => {
+      const cntEl = document.getElementById(`partcnt_${sk}_${p.id}`);
+      if (cntEl) cntEl.textContent = `(${p.done}/${p.total})`;
+      const tabEl = document.getElementById(`parttab_${sk}_${p.id}`);
+      if (tabEl) tabEl.classList.toggle("done", p.done === p.total && p.total > 0);
+    });
+  }
+
+  function renderExamPartTabs(skill) {
+    const parts = getExamPartList(skill);
+    const active = EXAM_STATE.activePart[skill] || (parts[0] ? parts[0].id : "p1");
+    return `
+      <div class="exam-part-tabs">
+        ${parts.map(p => `
+          <button type="button" id="parttab_${skill}_${p.id}"
+            class="exam-part-tab ${active === p.id ? "active" : ""} ${p.done === p.total && p.total > 0 ? "done" : ""}"
+            onclick="switchExamPart('${skill}', '${p.id}')">
+            <span>${p.label}</span>
+            <small id="partcnt_${skill}_${p.id}">(${p.done}/${p.total})</small>
+          </button>
+        `).join("")}
+      </div>
+    `;
+  }
+
+  function renderExamPartFooter(skill) {
+    const parts = getExamPartList(skill);
+    const active = EXAM_STATE.activePart[skill] || (parts[0] ? parts[0].id : "p1");
+    const idx = parts.findIndex(p => p.id === active);
+    const prev = idx > 0 ? parts[idx - 1] : null;
+    const next = idx >= 0 && idx < parts.length - 1 ? parts[idx + 1] : null;
+    if (!prev && !next) return "";
+    return `
+      <div class="exam-part-footer">
+        <div>${prev ? `<button type="button" class="action-btn outline" onclick="switchExamPart('${skill}', '${prev.id}')">← ${prev.label}</button>` : ""}</div>
+        <div>${next ? `<button type="button" class="action-btn" onclick="switchExamPart('${skill}', '${next.id}')">${next.label} →</button>` : ""}</div>
+      </div>
+    `;
+  }
+
+  global.switchExamPart = function (skill, partId) {
+    stopExamSpeech();
+    EXAM_STATE.activePart[skill] = partId;
+    renderExam();
+    if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
   global.pickExamOption = function (key, val) {
     if (EXAM_STATE.phase !== "active") return;
     EXAM_STATE.answers[key] = val;
-    renderExam();
+
+    const qBox = typeof document !== "undefined" ? document.getElementById(`qbox_${key}`) : null;
+    if (qBox && typeof qBox.querySelectorAll === "function") {
+      qBox.querySelectorAll(".opt-btn").forEach(btn => {
+        const opt = btn.getAttribute ? btn.getAttribute("data-opt") : "";
+        if (btn.classList && typeof btn.classList.toggle === "function") {
+          btn.classList.toggle("exam-selected", opt === val);
+        }
+      });
+    }
+
+    const navBtn = typeof document !== "undefined" ? document.getElementById(`navbtn_${key}`) : null;
+    if (navBtn && navBtn.classList) navBtn.classList.add("done");
+
+    if (key.startsWith("r_p5_") && typeof document !== "undefined") {
+      const qNum = key.slice(5);
+      const slotEl = document.getElementById(`exam_rp5_slot_${qNum}`);
+      if (slotEl) {
+        let word = val;
+        if (qBox && typeof qBox.querySelector === "function") {
+          const selBtn = qBox.querySelector(".opt-btn.exam-selected");
+          if (selBtn && selBtn.textContent) {
+            word = selBtn.textContent.trim().replace(/^[A-D]\.\s*/, "").trim();
+          }
+        }
+        slotEl.textContent = `(${qNum}) ${word}`;
+        if (slotEl.classList) slotEl.classList.add("answered");
+      }
+    }
+
     updateProgressDom();
+    updatePartTabBadges();
   };
 
   global.inputExamBlank = function (key, val) {
@@ -793,6 +978,7 @@
       }
     }
     updateProgressDom();
+    updatePartTabBadges();
   };
 
   global.inputExamDraft = function (key, val, counterId, minWords, maxWords) {
@@ -805,17 +991,48 @@
         `<span style="color:${wc >= minWords ? "#15803d" : "#b45309"};">${wc >= minWords ? "✅ Đủ số từ tối thiểu" : `Còn thiếu ${minWords - wc} từ`}</span>`;
     }
     updateProgressDom();
+    updatePartTabBadges();
   };
 
   global.toggleFlagQuestion = function (key) {
     if (EXAM_STATE.phase !== "active") return;
-    EXAM_STATE.flagged[key] = !EXAM_STATE.flagged[key];
-    renderExam();
+    const nextFlag = !EXAM_STATE.flagged[key];
+    EXAM_STATE.flagged[key] = nextFlag;
+
+    const btn = typeof document !== "undefined" ? document.getElementById(`flagbtn_${key}`) : null;
+    if (btn) {
+      if (btn.classList) btn.classList.toggle("flagged", nextFlag);
+      const compact = btn.textContent && btn.textContent.trim().length <= 2;
+      btn.textContent = compact ? (nextFlag ? "⚑" : "⚐") : (nextFlag ? "⚑ Đã đánh dấu" : "⚐ Đánh dấu");
+    }
+
+    const navBtn = typeof document !== "undefined" ? document.getElementById(`navbtn_${key}`) : null;
+    if (navBtn && navBtn.classList) navBtn.classList.toggle("flagged", nextFlag);
   };
 
+  function resolvePartFromKey(key) {
+    const m = /^[lr]_p([1-5])_/.exec(key) || /^w_p([1-3])/.exec(key);
+    return m ? `p${m[1]}` : null;
+  }
+
   global.scrollToExamQuestion = function (key) {
-    const el = document.getElementById(`qbox_${key}`);
-    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+    const targetPart = resolvePartFromKey(key);
+    const sk = EXAM_STATE.activeSkill;
+    if (targetPart && EXAM_STATE.activePart[sk] !== targetPart) {
+      EXAM_STATE.activePart[sk] = targetPart;
+      renderExam();
+    }
+    const el = typeof document !== "undefined" ? document.getElementById(`qbox_${key}`) : null;
+    if (el) {
+      if (typeof el.scrollIntoView === "function") {
+        el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+      if (el.classList) {
+        el.classList.remove("pulse-highlight");
+        void el.offsetWidth;
+        el.classList.add("pulse-highlight");
+      }
+    }
   };
 
   global.playListeningWithLimit = function (playKey, encodedText) {
@@ -1113,10 +1330,10 @@
         </div>
 
         <div class="proctor-rules-box">
-          <b>🛡️ Quy chế giám sát phòng thi thử nghiêm ngặt:</b>
+          <b>🛡️ Quy chế giám sát phòng thi thử:</b>
           <ul style="margin:6px 0 0 18px; padding:0;">
-            <li>Khi bấm <b>Bắt đầu làm bài thi</b>, trình duyệt chuyển sang chế độ <b>Toàn màn hình</b> (nhấn ESC thoát toàn màn hình sẽ bị tính 1 cảnh báo).</li>
-            <li><b>Không được</b> chuyển tab, thu nhỏ trình duyệt, mở ứng dụng khác trên máy tính, hay bấm nút thoát trang trong lúc đang làm bài.</li>
+            <li>Trên <b>máy tính</b>: tự động bật <b>Toàn màn hình</b> (nhấn ESC sẽ nhận cảnh báo) và theo dõi khi rời tab hoặc chuyển ứng dụng.</li>
+            <li>Trên <b>iPad / Điện thoại</b>: bạn có thể xoay dọc/ngang và dùng bàn phím thoải mái; chỉ tính cảnh báo khi bạn <b>chuyển sang tab/ứng dụng khác</b> hoặc bấm nút thoát trang.</li>
             <li>Vi phạm <b>1–5 lần</b> sẽ nhận hộp cảnh báo; nếu vi phạm <b>quá 5 lần (lần thứ 6)</b> bài thi sẽ bị <b>thoát ngay lập tức</b> và yêu cầu bạn quay về <b>ôn tập thêm</b>.</li>
           </ul>
         </div>
@@ -1220,13 +1437,14 @@
               ? "🚨 ĐÂY LÀ CẢNH BÁO CUỐI CÙNG (5/5)! Nếu tiếp tục rời màn hình hoặc thoát thêm 1 lần nữa, bài thi sẽ bị thoát ngay và bạn cần ôn tập thêm!"
               : `Bạn còn <b>${remaining}</b> lần cảnh báo. Nếu vi phạm quá ${MAX_VIOLATIONS} lần, hệ thống sẽ tự động thoát bài thi!`}
           </p>
-          <button type="button" class="start-exam-btn" style="background:#dc2626;" onclick="dismissProctorWarning()">↩ Quay lại làm bài (Toàn màn hình)</button>
+          <button type="button" class="start-exam-btn" style="background:#dc2626;" onclick="dismissProctorWarning()">${isTouchMobileDevice() ? "↩ Quay lại làm bài" : "↩ Quay lại làm bài (Toàn màn hình)"}</button>
         </div>
       </div>
     `;
   }
 
   function terminateExamForViolations(reason) {
+    clearProctorDebounceTimers();
     stopExamSpeech();
     stopTimers();
     stopActiveRecorderIfAny();
@@ -1282,9 +1500,12 @@
   global.dismissProctorWarning = function () {
     EXAM_STATE.proctorWarningOpen = false;
     EXAM_STATE.isWindowAway = false;
-    EXAM_STATE.ignoreGuardUntil = Date.now() + 800;
+    EXAM_STATE.hiddenAt = 0;
+    EXAM_STATE.ignoreGuardUntil = Date.now() + 900;
     renderProctorModal();
-    requestExamFullscreen();
+    if (!isTouchMobileDevice()) {
+      requestExamFullscreen();
+    }
   };
 
   function renderKickedView() {
@@ -1444,7 +1665,7 @@
     const encodedAudio = encodeURIComponent(audioSource || "").replace(/'/g, "%27");
 
     const optsHtml = opts.map(o => `
-      <button class="opt-btn ${uAns === o.key ? "exam-selected" : ""}" onclick="pickExamOption('${key}', '${o.key}')">
+      <button type="button" data-opt="${o.key}" class="opt-btn ${uAns === o.key ? "exam-selected" : ""}" onclick="pickExamOption('${key}', '${o.key}')">
         <span>${B1Grader.escapeHtml(o.text)}</span>
       </button>
     `).join("");
@@ -1458,11 +1679,11 @@
               <button id="playbtn_${key}" class="tts-btn" ${lockedAudio ? "disabled" : ""} onclick="playListeningWithLimit('${key}', '${encodedAudio}')">▶ Nghe</button>
               ${EXAM_STATE.limitListening2x ? `<span id="playcount_${key}" class="play-limit-badge">Đã nghe ${playCount}/2</span>` : ""}
             ` : ""}
-            <button class="flag-btn ${flagged ? "flagged" : ""}" onclick="toggleFlagQuestion('${key}')">${flagged ? "⚑ Đã đánh dấu" : "⚐ Đánh dấu"}</button>
+            <button id="flagbtn_${key}" class="flag-btn ${flagged ? "flagged" : ""}" onclick="toggleFlagQuestion('${key}')">${flagged ? "⚑ Đã đánh dấu" : "⚐ Đánh dấu"}</button>
           </div>
         </div>
 
-        ${q.image ? `<div class="q-image-wrap"><img src="${q.image}" alt="Question ${q.qNum}" loading="lazy" /></div>` : ""}
+        ${q.image ? `<div class="q-image-wrap"><img src="${q.image}" alt="Question ${q.qNum}" /></div>` : ""}
 
         ${q.signText ? `
           <div class="transcript-box" style="margin-bottom:10px; background:#f8fafc;">
@@ -1513,7 +1734,7 @@
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
             <span class="exam-badge">Câu ${b.qNum}</span>
             <span style="font-size:0.86rem; color:#334155; flex:1;">${B1Grader.escapeHtml(b.context.replace(/\[.*?\]/, "[ ... ]"))}</span>
-            <button class="flag-btn ${flagged ? "flagged" : ""}" onclick="toggleFlagQuestion('${k}')">${flagged ? "⚑" : "⚐"}</button>
+            <button id="flagbtn_${k}" class="flag-btn ${flagged ? "flagged" : ""}" onclick="toggleFlagQuestion('${k}')">${flagged ? "⚑" : "⚐"}</button>
           </div>
           <input type="text" class="blank-input" style="max-width:260px;" placeholder="Nhập từ (${b.qNum})..."
             value="${B1Grader.escapeHtml(val)}"
@@ -1539,23 +1760,35 @@
       mobileLabel: "🎧 Xem đoạn nghe"
     });
 
+    const curPart = EXAM_STATE.activePart.listening || "p1";
+    let partContent = "";
+    if (curPart === "p1") {
+      partContent = `
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">PHẦN 1 (Câu 1–7): Nghe &amp; Chọn tranh A, B, C (7 điểm)</h3>
+          </div>
+          ${p1Html}
+        </div>
+      `;
+    } else if (curPart === "p2") {
+      partContent = `
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">PHẦN 2 (Câu 8–13): Nghe hội thoại &amp; Chọn A, B, C (6 điểm)</h3>
+          </div>
+          ${p2Html}
+        </div>
+      `;
+    } else {
+      partContent = p3SplitHtml;
+    }
+
     return `
       ${renderQuestionNav(navItems)}
-      <div class="card">
-        <div class="card-header">
-          <h3 class="card-title">PHẦN 1 (Câu 1–7): Nghe & Chọn tranh A, B, C (7 điểm)</h3>
-        </div>
-        ${p1Html}
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <h3 class="card-title">PHẦN 2 (Câu 8–13): Nghe hội thoại & Chọn A, B, C (6 điểm)</h3>
-        </div>
-        ${p2Html}
-      </div>
-
-      ${p3SplitHtml}
+      ${renderExamPartTabs("listening")}
+      ${partContent}
+      ${renderExamPartFooter("listening")}
     `;
   }
 
@@ -1585,13 +1818,13 @@
       const uAns = EXAM_STATE.answers[key] || "";
       const flagged = Boolean(EXAM_STATE.flagged[key]);
       const btns = ["A", "B", "C", "D", "E"].map(letter => `
-        <button class="opt-btn ${uAns === letter ? "exam-selected" : ""}" style="justify-content:center;" onclick="pickExamOption('${key}', '${letter}')">Đoạn ${letter}</button>
+        <button type="button" data-opt="${letter}" class="opt-btn ${uAns === letter ? "exam-selected" : ""}" style="justify-content:center;" onclick="pickExamOption('${key}', '${letter}')">Đoạn ${letter}</button>
       `).join("");
       return `
         <div id="qbox_${key}" class="question-box">
           <div class="q-header">
             <div class="q-title-en">${B1Grader.escapeHtml(q.text)}</div>
-            <button class="flag-btn ${flagged ? "flagged" : ""}" onclick="toggleFlagQuestion('${key}')">${flagged ? "⚑ Đã đánh dấu" : "⚐ Đánh dấu"}</button>
+            <button id="flagbtn_${key}" class="flag-btn ${flagged ? "flagged" : ""}" onclick="toggleFlagQuestion('${key}')">${flagged ? "⚑ Đã đánh dấu" : "⚐ Đánh dấu"}</button>
           </div>
           <div class="options-grid cols-5">${btns}</div>
         </div>
@@ -1606,11 +1839,11 @@
         <div id="qbox_${key}" class="question-box">
           <div class="q-header">
             <div class="q-title-en">${B1Grader.escapeHtml(q.text)}</div>
-            <button class="flag-btn ${flagged ? "flagged" : ""}" onclick="toggleFlagQuestion('${key}')">${flagged ? "⚑ Đã đánh dấu" : "⚐ Đánh dấu"}</button>
+            <button id="flagbtn_${key}" class="flag-btn ${flagged ? "flagged" : ""}" onclick="toggleFlagQuestion('${key}')">${flagged ? "⚑ Đã đánh dấu" : "⚐ Đánh dấu"}</button>
           </div>
           <div class="options-grid cols-3">
-            <button class="opt-btn ${uAns === "T" ? "exam-selected" : ""}" onclick="pickExamOption('${key}', 'T')">T - TRUE</button>
-            <button class="opt-btn ${uAns === "F" ? "exam-selected" : ""}" onclick="pickExamOption('${key}', 'F')">F - FALSE</button>
+            <button type="button" data-opt="T" class="opt-btn ${uAns === "T" ? "exam-selected" : ""}" onclick="pickExamOption('${key}', 'T')">T - TRUE</button>
+            <button type="button" data-opt="F" class="opt-btn ${uAns === "F" ? "exam-selected" : ""}" onclick="pickExamOption('${key}', 'F')">F - FALSE</button>
           </div>
         </div>
       `;
@@ -1643,7 +1876,7 @@
       const qNum = Number(numStr);
       const uAns = EXAM_STATE.answers[`r_p5_${qNum}`] || "";
       const word = uAns && p5OptWordMap[qNum] ? (p5OptWordMap[qNum][uAns] || uAns) : "";
-      return `<button type="button" class="cloze-slot-btn ${word ? "answered" : ""}" onclick="scrollToExamQuestion('r_p5_${qNum}')">(${qNum}) ${word ? B1Grader.escapeHtml(word) : "____"}</button>`;
+      return `<button type="button" id="exam_rp5_slot_${qNum}" class="cloze-slot-btn ${word ? "answered" : ""}" onclick="scrollToExamQuestion('r_p5_${qNum}')">(${qNum}) ${word ? B1Grader.escapeHtml(word) : "____"}</button>`;
     }).replace(/\n/g, "<br>");
 
     const p2LeftJump = `<div class="quick-jump-bar">` + r.p2.passages.map(p =>
@@ -1657,60 +1890,64 @@
       </div>
     `).join("");
 
-    const p2Split = renderExamSplit({
-      id: "exam_read_p2",
-      leftTitle: `PHẦN 2 (5 điểm): 5 đoạn văn A–E`,
-      leftBody: `${p2LeftJump}${p2PassagesWithIds}`,
-      rightTitle: `Ghép 5 người (${B1Grader.escapeHtml(r.p2.title)})`,
-      rightTools: renderExamLayoutBtn(),
-      rightBody: p2Questions,
-      mobileLabel: "📄 Xem 5 đoạn A–E"
-    });
-
-    const p3Split = renderExamSplit({
-      id: "exam_read_p3",
-      leftTitle: `PHẦN 3 (5 điểm): Bài đọc Đúng/Sai`,
-      leftBody: `<div class="passage-col">${B1Grader.escapeHtml(r.p3.passage).replace(/\n/g, "<br>")}</div>`,
-      rightTitle: `10 câu True/False (${B1Grader.escapeHtml(r.p3.title)})`,
-      rightTools: renderExamLayoutBtn(),
-      rightBody: p3Questions,
-      mobileLabel: "📖 Xem bài đọc Part 3"
-    });
-
-    const p4Split = renderExamSplit({
-      id: "exam_read_p4",
-      leftTitle: `PHẦN 4 (5 điểm): Bài đọc hiểu`,
-      leftBody: `<div class="passage-col">${B1Grader.escapeHtml(r.p4.passage).replace(/\n/g, "<br>")}</div>`,
-      rightTitle: `5 câu trắc nghiệm (${B1Grader.escapeHtml(r.p4.title)})`,
-      rightTools: renderExamLayoutBtn(),
-      rightBody: p4Questions,
-      mobileLabel: "📖 Xem bài đọc Part 4"
-    });
-
-    const p5Split = renderExamSplit({
-      id: "exam_read_p5",
-      leftTitle: `PHẦN 5 (10 điểm): Đoạn điền từ 1–10`,
-      leftBody: `<div class="passage-col"><div style="font-size:0.82rem; color:#475569; margin-bottom:8px;">💡 Bấm số (N) để nhảy nhanh tới câu tương ứng:</div>${p5InteractivePassage}</div>`,
-      rightTitle: `Chọn từ 1–10 (${B1Grader.escapeHtml(r.p5.title)})`,
-      rightTools: renderExamLayoutBtn(),
-      rightBody: p5Questions,
-      mobileLabel: "📄 Xem đoạn điền từ"
-    });
+    const curPart = EXAM_STATE.activePart.reading || "p1";
+    let partContent = "";
+    if (curPart === "p1") {
+      partContent = `
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">PHẦN 1 (5 điểm): Đọc biển báo / tin nhắn — ${B1Grader.escapeHtml(r.p1.title)}</h3>
+          </div>
+          ${p1Html}
+        </div>
+      `;
+    } else if (curPart === "p2") {
+      partContent = renderExamSplit({
+        id: "exam_read_p2",
+        leftTitle: `PHẦN 2 (5 điểm): 5 đoạn văn A–E`,
+        leftBody: `${p2LeftJump}${p2PassagesWithIds}`,
+        rightTitle: `Ghép 5 người (${B1Grader.escapeHtml(r.p2.title)})`,
+        rightTools: renderExamLayoutBtn(),
+        rightBody: p2Questions,
+        mobileLabel: "📄 Xem 5 đoạn A–E"
+      });
+    } else if (curPart === "p3") {
+      partContent = renderExamSplit({
+        id: "exam_read_p3",
+        leftTitle: `PHẦN 3 (5 điểm): Bài đọc Đúng/Sai`,
+        leftBody: `<div class="passage-col">${B1Grader.escapeHtml(r.p3.passage).replace(/\n/g, "<br>")}</div>`,
+        rightTitle: `10 câu True/False (${B1Grader.escapeHtml(r.p3.title)})`,
+        rightTools: renderExamLayoutBtn(),
+        rightBody: p3Questions,
+        mobileLabel: "📖 Xem bài đọc Part 3"
+      });
+    } else if (curPart === "p4") {
+      partContent = renderExamSplit({
+        id: "exam_read_p4",
+        leftTitle: `PHẦN 4 (5 điểm): Bài đọc hiểu`,
+        leftBody: `<div class="passage-col">${B1Grader.escapeHtml(r.p4.passage).replace(/\n/g, "<br>")}</div>`,
+        rightTitle: `5 câu trắc nghiệm (${B1Grader.escapeHtml(r.p4.title)})`,
+        rightTools: renderExamLayoutBtn(),
+        rightBody: p4Questions,
+        mobileLabel: "📖 Xem bài đọc Part 4"
+      });
+    } else {
+      partContent = renderExamSplit({
+        id: "exam_read_p5",
+        leftTitle: `PHẦN 5 (10 điểm): Đoạn điền từ 1–10`,
+        leftBody: `<div class="passage-col"><div style="font-size:0.82rem; color:#475569; margin-bottom:8px;">💡 Bấm số (N) để nhảy nhanh tới câu tương ứng:</div>${p5InteractivePassage}</div>`,
+        rightTitle: `Chọn từ 1–10 (${B1Grader.escapeHtml(r.p5.title)})`,
+        rightTools: renderExamLayoutBtn(),
+        rightBody: p5Questions,
+        mobileLabel: "📄 Xem đoạn điền từ"
+      });
+    }
 
     return `
       ${renderQuestionNav(navItems)}
-      <div class="card">
-        <div class="card-header">
-          <h3 class="card-title">PHẦN 1 (5 điểm): Đọc biển báo / tin nhắn — ${B1Grader.escapeHtml(r.p1.title)}</h3>
-          ${renderExamLayoutBtn()}
-        </div>
-        ${p1Html}
-      </div>
-
-      <div style="margin-bottom:16px;">${p2Split}</div>
-      <div style="margin-bottom:16px;">${p3Split}</div>
-      <div style="margin-bottom:16px;">${p4Split}</div>
-      <div>${p5Split}</div>
+      ${renderExamPartTabs("reading")}
+      ${partContent}
+      ${renderExamPartFooter("reading")}
     `;
   }
 
@@ -1786,17 +2023,27 @@
       mobileLabel: "📝 Xem đề Đoạn văn"
     });
 
-    return `
-      <div class="card">
-        <div class="card-header">
-          <h3 class="card-title">PHẦN 1 (5 điểm): Viết lại câu (No more than 3 words)</h3>
-          ${renderExamLayoutBtn()}
+    const curPart = EXAM_STATE.activePart.writing || "p1";
+    let partContent = "";
+    if (curPart === "p1") {
+      partContent = `
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">PHẦN 1 (5 điểm): Viết lại câu (No more than 3 words)</h3>
+          </div>
+          ${p1Html}
         </div>
-        ${p1Html}
-      </div>
+      `;
+    } else if (curPart === "p2") {
+      partContent = w2Split;
+    } else {
+      partContent = w3Split;
+    }
 
-      <div style="margin-bottom:16px;">${w2Split}</div>
-      <div>${w3Split}</div>
+    return `
+      ${renderExamPartTabs("writing")}
+      ${partContent}
+      ${renderExamPartFooter("writing")}
     `;
   }
 
@@ -1869,6 +2116,30 @@
       mobileLabel: "🗣️ Xem đề nói Phần 2"
     });
 
+    const curPart = EXAM_STATE.activePart.speaking || "p1";
+    let partContent = "";
+    if (curPart === "p1") {
+      partContent = `
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">PHẦN 1 (6 điểm): Phỏng vấn cá nhân — 7 câu hỏi</h3>
+          </div>
+          ${p1Html}
+        </div>
+      `;
+    } else if (curPart === "p2") {
+      partContent = p2SpeakSplit;
+    } else {
+      partContent = `
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">PHẦN 3 (6 điểm): Thảo luận mở rộng — 2 câu hỏi</h3>
+          </div>
+          ${p3Html}
+        </div>
+      `;
+    }
+
     return `
       ${!srSupported ? `
         <div class="card" style="background:#fffbeb; border-color:#f59e0b;">
@@ -1877,22 +2148,9 @@
         </div>
       ` : ""}
 
-      <div class="card">
-        <div class="card-header">
-          <h3 class="card-title">PHẦN 1 (6 điểm): Phỏng vấn cá nhân — 7 câu hỏi</h3>
-          ${renderExamLayoutBtn()}
-        </div>
-        ${p1Html}
-      </div>
-
-      <div style="margin-bottom:16px;">${p2SpeakSplit}</div>
-
-      <div class="card">
-        <div class="card-header">
-          <h3 class="card-title">PHẦN 3 (6 điểm): Thảo luận mở rộng — 2 câu hỏi</h3>
-        </div>
-        ${p3Html}
-      </div>
+      ${renderExamPartTabs("speaking")}
+      ${partContent}
+      ${renderExamPartFooter("speaking")}
     `;
   }
 
@@ -2172,6 +2430,7 @@
     const root = document.getElementById("examRoot");
     if (!root) return;
 
+    const winY = typeof window !== "undefined" ? (window.scrollY || window.pageYOffset || 0) : 0;
     const paneScrolls = {};
     if (typeof root.querySelectorAll === "function") {
       root.querySelectorAll("[data-pane-id]").forEach(el => {
@@ -2207,36 +2466,88 @@
         if (pid && paneScrolls[pid] !== undefined) el.scrollTop = paneScrolls[pid];
       });
     }
+    if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
+      window.scrollTo(0, winY);
+    }
   }
 
   function setupProctoringListeners() {
     if (typeof document === "undefined" || typeof window === "undefined") return;
 
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden && EXAM_STATE.phase === "active") {
-        recordExamViolation("Chuyển tab hoặc thu nhỏ cửa sổ trình duyệt khi đang thi");
+      if (EXAM_STATE.phase !== "active") return;
+      const now = Date.now();
+      if (document.hidden) {
+        if (now < EXAM_STATE.ignoreGuardUntil) return;
+        if (isTouchMobileDevice()) {
+          EXAM_STATE.hiddenAt = now;
+          clearTimeout(EXAM_STATE.awayCheckTimer);
+          EXAM_STATE.awayCheckTimer = setTimeout(() => {
+            if (document.hidden && EXAM_STATE.phase === "active" && Date.now() >= EXAM_STATE.ignoreGuardUntil) {
+              recordExamViolation("Chuyển tab hoặc rời khỏi trình duyệt khi đang làm bài");
+            }
+          }, 900);
+        } else {
+          recordExamViolation("Chuyển tab hoặc thu nhỏ cửa sổ trình duyệt khi đang thi");
+        }
+      } else {
+        clearTimeout(EXAM_STATE.awayCheckTimer);
+        EXAM_STATE.awayCheckTimer = null;
+        if (isTouchMobileDevice() && EXAM_STATE.hiddenAt) {
+          const awayMs = now - EXAM_STATE.hiddenAt;
+          const alreadyLogged = EXAM_STATE.lastViolationTs >= EXAM_STATE.hiddenAt;
+          EXAM_STATE.hiddenAt = 0;
+          if (awayMs >= 700 && !alreadyLogged && now >= EXAM_STATE.ignoreGuardUntil) {
+            recordExamViolation("Chuyển tab hoặc rời khỏi trình duyệt khi đang làm bài", { now });
+          }
+        }
       }
     });
 
     window.addEventListener("blur", () => {
-      if (EXAM_STATE.phase === "active" && !EXAM_STATE.isWindowAway) {
+      if (EXAM_STATE.phase !== "active" || isTouchMobileDevice() || EXAM_STATE.isWindowAway) return;
+      clearTimeout(EXAM_STATE.blurConfirmTimer);
+      EXAM_STATE.blurConfirmTimer = setTimeout(() => {
+        if (EXAM_STATE.phase !== "active" || isTouchMobileDevice()) return;
+        if (typeof document.hasFocus === "function" && document.hasFocus()) return;
+        const aeTag = document.activeElement && document.activeElement.tagName ? document.activeElement.tagName.toUpperCase() : "";
+        if (aeTag === "SELECT") return;
         EXAM_STATE.isWindowAway = true;
         recordExamViolation("Rời khỏi cửa sổ phòng thi / chuyển sang ứng dụng khác trên máy tính");
-      }
+      }, 600);
     });
 
     window.addEventListener("focus", () => {
+      clearTimeout(EXAM_STATE.blurConfirmTimer);
+      EXAM_STATE.blurConfirmTimer = null;
       EXAM_STATE.isWindowAway = false;
     });
 
     document.addEventListener("fullscreenchange", () => {
+      if (isTouchMobileDevice()) return;
       if (document.fullscreenElement) {
         EXAM_STATE.enteredFullscreen = true;
       } else if (EXAM_STATE.phase === "active" && EXAM_STATE.enteredFullscreen) {
         EXAM_STATE.enteredFullscreen = false;
+        const aeTag = document.activeElement && document.activeElement.tagName ? document.activeElement.tagName.toUpperCase() : "";
+        if (aeTag === "INPUT" || aeTag === "TEXTAREA") return;
         recordExamViolation("Thoát chế độ toàn màn hình phòng thi (nhấn ESC)");
       }
     });
+
+    const onOrient = () => {
+      EXAM_STATE.ignoreGuardUntil = Date.now() + 2000;
+      EXAM_STATE.hiddenAt = 0;
+      clearProctorDebounceTimers();
+      setTimeout(syncExamHeaderHeightVar, 120);
+    };
+    if (typeof window.addEventListener === "function") {
+      window.addEventListener("orientationchange", onOrient);
+      window.addEventListener("resize", syncExamHeaderHeightVar);
+    }
+    if (typeof screen !== "undefined" && screen.orientation && typeof screen.orientation.addEventListener === "function") {
+      screen.orientation.addEventListener("change", onOrient);
+    }
 
     const backLink = document.getElementById("examBackHomeLink");
     if (backLink && typeof backLink.addEventListener === "function") {
@@ -2249,7 +2560,7 @@
     }
 
     document.addEventListener("keydown", e => {
-      if (EXAM_STATE.phase !== "active") return;
+      if (EXAM_STATE.phase !== "active" || isTouchMobileDevice()) return;
       const key = String(e.key || "").toLowerCase();
       const mod = e.ctrlKey || e.metaKey;
       const forbiddenDevtools = e.key === "F12" || (mod && e.shiftKey && (key === "i" || key === "j" || key === "c")) || (mod && key === "u");
@@ -2279,6 +2590,7 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     setupProctoringListeners();
+    syncExamHeaderHeightVar();
     renderHeaderControls();
     renderExam();
   });
@@ -2288,12 +2600,17 @@
     MODE_CONFIG,
     MAX_VIOLATIONS,
     EXAM_STATE,
+    isTouchMobileDevice,
     stripViHints,
     assembleExam,
     buildListeningP3AudioText,
     normalizeBlankAnswer,
     recordExamViolation,
     terminateExamForViolations,
+    pickExamOption: global.pickExamOption,
+    toggleFlagQuestion: global.toggleFlagQuestion,
+    switchExamPart: global.switchExamPart,
+    scrollToExamQuestion: global.scrollToExamQuestion,
     renderExam
   };
 })(window);

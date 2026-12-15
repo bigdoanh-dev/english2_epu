@@ -227,9 +227,26 @@ window.closeMobileStimModal = function() {
   if (root) root.innerHTML = "";
 };
 
-function renderMainContent() {
+function syncHeaderHeightVar() {
+  if (typeof document === "undefined") return;
+  const bar = document.querySelector(".bar");
+  if (bar && document.documentElement && document.documentElement.style && bar.offsetHeight) {
+    document.documentElement.style.setProperty("--header-h", `${bar.offsetHeight}px`);
+  }
+}
+
+function renderMainContent(anchorElId = null) {
   const root = document.getElementById("appContent");
   if (!root) return;
+
+  const winY = typeof window !== "undefined" ? (window.scrollY || window.pageYOffset || 0) : 0;
+  let anchorTop = null;
+  if (anchorElId && typeof document !== "undefined") {
+    const prevAnchor = document.getElementById(anchorElId);
+    if (prevAnchor && typeof prevAnchor.getBoundingClientRect === "function") {
+      anchorTop = prevAnchor.getBoundingClientRect().top;
+    }
+  }
 
   const paneScrolls = {};
   if (typeof root.querySelectorAll === "function") {
@@ -260,6 +277,25 @@ function renderMainContent() {
       const pid = el.getAttribute && el.getAttribute("data-pane-id");
       if (pid && paneScrolls[pid] !== undefined) el.scrollTop = paneScrolls[pid];
     });
+  }
+
+  if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
+    window.scrollTo(0, winY);
+  }
+
+  if (anchorElId && anchorTop !== null && typeof document !== "undefined") {
+    const nextAnchor = document.getElementById(anchorElId);
+    if (nextAnchor && typeof nextAnchor.getBoundingClientRect === "function") {
+      const delta = nextAnchor.getBoundingClientRect().top - anchorTop;
+      if (Math.abs(delta) > 1) {
+        const scrollPane = typeof nextAnchor.closest === "function" ? nextAnchor.closest("[data-pane-id]") : null;
+        if (scrollPane && scrollPane.scrollHeight > scrollPane.clientHeight + 2) {
+          scrollPane.scrollTop += delta;
+        } else if (typeof window !== "undefined" && typeof window.scrollBy === "function") {
+          window.scrollBy(0, delta);
+        }
+      }
+    }
   }
 }
 
@@ -669,7 +705,7 @@ function renderMCQQuestionBox(stateKey, q, isPictureCols = false) {
   const showExplain = STATE.showBilingual || isAnswered;
 
   return `
-    <div class="${boxClass}">
+    <div id="qbox_${stateKey}" class="${boxClass}">
       <div class="q-header">
         <div>
           <div class="q-title-en">${q.question || `Question ${q.qNum}`}</div>
@@ -678,7 +714,7 @@ function renderMCQQuestionBox(stateKey, q, isPictureCols = false) {
         ${q.noAudio ? "" : renderTTSButtons(audioSource, audioVi, true)}
       </div>
 
-      ${q.image ? `<div class="q-image-wrap"><img src="${q.image}" alt="Question ${q.qNum}" loading="lazy" /></div>` : ``}
+      ${q.image ? `<div class="q-image-wrap"><img src="${q.image}" alt="Question ${q.qNum}" /></div>` : ``}
 
       ${q.signText ? `
         <div class="transcript-box" style="margin-bottom:10px; background:#f8fafc;">
@@ -708,7 +744,7 @@ function renderMCQQuestionBox(stateKey, q, isPictureCols = false) {
 
 window.selectMCQAnswer = function(stateKey, optKey) {
   STATE.userAnswers[stateKey] = optKey;
-  renderMainContent();
+  renderMainContent(`qbox_${stateKey}`);
 };
 
 window.handleBlankInput = function(stateKey, value) {
@@ -955,12 +991,12 @@ window.toggleReadingReviewAll = function(testId) {
 window.selectReadingAnswer = function(stateKey, optKey) {
   if (STATE.userAnswers[stateKey]) return;
   STATE.userAnswers[stateKey] = optKey;
-  renderMainContent();
+  renderMainContent(`qbox_${stateKey}`);
 };
 
 window.retrySingleQuestion = function(stateKey) {
   delete STATE.userAnswers[stateKey];
-  renderMainContent();
+  renderMainContent(`qbox_${stateKey}`);
 };
 
 window.focusReadingEvidence = function(testId, encodedSentence) {
@@ -1155,7 +1191,7 @@ function renderReadingMCQBox(stateKey, feedbackKey, q, options = {}) {
         ${q.noAudio ? "" : renderTTSButtons(audioSource, audioVi, false, showFeedback)}
       </div>
 
-      ${q.image ? `<div class="q-image-wrap"><img src="${q.image}" alt="Question ${q.qNum}" loading="lazy" /></div>` : ``}
+      ${q.image ? `<div class="q-image-wrap"><img src="${q.image}" alt="Question ${q.qNum}" /></div>` : ``}
 
       ${q.signText ? `
         <div class="transcript-box" style="margin-bottom:10px; background:#f8fafc;">
@@ -2272,8 +2308,13 @@ function renderSpeakingTest(test) {
 
 // Khởi chạy ứng dụng khi trang tải xong
 document.addEventListener("DOMContentLoaded", () => {
+  syncHeaderHeightVar();
   renderMainContent();
 });
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("resize", syncHeaderHeightVar);
+  window.addEventListener("orientationchange", () => setTimeout(syncHeaderHeightVar, 120));
+}
 
 // ==================== 6. CHẤM NÓI & VIẾT TRONG TRANG ÔN TẬP (DÙNG B1Grader) ====================
 window.gradePracticeWritingP2 = async function(testId, draftKey) {

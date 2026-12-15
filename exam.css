@@ -843,3 +843,91 @@ mark.lt-err {
   font-weight: 700;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
 }
+
+/* THANH CHUYỂN TỪNG PHẦN TRONG PHÒNG THI (PART TABS) */
+.exam-part-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.exam-part-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 2px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: all 0.15s;
+}
+
+.exam-part-tab:hover {
+  border-color: #2563eb;
+  color: #1d4ed8;
+}
+
+.exam-part-tab.active {
+  background: #111827;
+  color: #ffffff;
+  border-color: #111827;
+}
+
+.exam-part-tab.done {
+  border-color: #16a34a;
+}
+
+.exam-part-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.stepper-btn,
+.q-nav-btn,
+.flag-btn {
+  touch-action: manipulation;
+}
+
+@media (max-width: 767px) {
+  .exam-stepper {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+  }
+  .stepper-btn {
+    flex: 0 0 auto;
+    min-width: 122px;
+    padding: 8px 10px;
+  }
+  .exam-part-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+  }
+  .exam-part-tab {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    padding: 7px 11px;
+    font-size: 0.82rem;
+  }
+  .exam-bar-controls {
+    gap: 6px;
+  }
+  .timer-pill,
+  .proctor-badge {
+    font-size: 0.78rem;
+    padding: 4px 8px;
+  }
+}

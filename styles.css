@@ -33,6 +33,7 @@ body {
   color: var(--text);
   line-height: 1.6;
   padding-bottom: 80px;
+  overflow-x: clip;
 }
 
 /* TOP HEADER & STICKY VOICE CONTROL BAR */
@@ -986,9 +987,10 @@ body {
 
 .split-workspace:not(.stacked) .split-pane.sticky-pane {
   position: sticky;
-  top: 72px;
-  max-height: calc(100vh - 94px);
+  top: calc(var(--header-h, 74px) + 10px);
+  max-height: calc(100dvh - var(--header-h, 74px) - 24px);
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
 }
 
@@ -1151,11 +1153,20 @@ body {
   background: #fef3c7;
 }
 
+.opt-btn,
+.action-btn,
+.sub-pill,
+.q-jump-pill,
+.cloze-slot-btn,
+.pane-tab {
+  touch-action: manipulation;
+}
+
 .mobile-stim-fab {
   display: none;
   position: fixed;
   right: 16px;
-  bottom: 18px;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   z-index: 140;
   background: #111827;
   color: #ffffff;
@@ -1166,6 +1177,7 @@ body {
   font-weight: 800;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .mobile-stim-modal-backdrop {
@@ -1183,10 +1195,12 @@ body {
   background: #ffffff;
   width: 100%;
   max-width: 720px;
-  max-height: 82vh;
+  max-height: 82dvh;
   border-radius: 16px;
   padding: 16px;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
 }
 
@@ -1204,7 +1218,11 @@ body {
   padding-top: 6px;
 }
 
-@media (max-width: 1024px) {
+/* iPad Portrait (<= 899px) & Phone: xếp 1 cột gọn gàng, iPad Landscape (>= 900px) giữ 2 cột */
+@media (max-width: 899px) {
+  .container.wide-mode {
+    padding-bottom: 84px;
+  }
   .split-workspace {
     grid-template-columns: 1fr;
   }
@@ -1217,5 +1235,32 @@ body {
     display: inline-flex;
     align-items: center;
     gap: 6px;
+  }
+  .blank-input,
+  .practice-textarea,
+  .live-transcript {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 600px) {
+  .options-grid.cols-3 {
+    grid-template-columns: 1fr;
+  }
+  .options-grid.cols-5 {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .options-grid.cols-5 .opt-btn {
+    padding: 9px 4px;
+    font-size: 0.82rem;
+    justify-content: center;
+    text-align: center;
+  }
+  .split-pane {
+    padding: 12px;
+  }
+  .question-box {
+    padding: 12px;
   }
 }
